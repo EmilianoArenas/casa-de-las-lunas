@@ -1,16 +1,10 @@
-# La Casa de las Lunas: sistema del geriátrico
+# La Casa de las Lunas: Proyecto IHM
 
-Portada por voz para residentes (dicen su nombre y escuchan su información) y panel para enfermeros y dueño.
-
-- **Frontend:** React + Vite + Tailwind (`frontend/`)
-- **Backend:** FastAPI (`backend/`)
-- **Datos e inicio de sesión:** Firebase (Firestore + Auth), proyecto `bd-casa-de-las-lunas`
-- **Voz:** Google Cloud Text-to-Speech
 - **En producción:** https://amraam.xyz (Firebase Hosting + Cloud Run)
 
 ## Correr en local
 
-Se necesitan las credenciales en `backend/credentials/` (no están en el repositorio, pídelas al equipo):
+Se necesitan las credenciales en `backend/credentials/` (no están en el repositorio):
 - `firebase-service-account.json`
 - `google-tts-api-key.txt`
 
@@ -32,13 +26,7 @@ npm run dev
 
 Abrir http://localhost:5173 en Chrome o Edge (el micrófono no funciona en otros navegadores).
 
-## Cómo trabajamos
-
-1. Nadie trabaja directo en `main`: cada tarea va en su propia rama (`git checkout -b nombre-de-la-tarea`).
-2. Al terminar se abre un **Pull Request** y otro integrante lo revisa.
-3. Al hacer **merge a `main`** se publica solo en https://amraam.xyz (ver abajo).
-
-## Publicar cambios
+## Para publicar cambios
 
 **Automático:** cada merge a `main` ejecuta [`.github/workflows/publicar.yml`](.github/workflows/publicar.yml), que publica solo lo que cambió:
 - `backend/`, `requirements.txt` o `Dockerfile` → Cloud Run
@@ -58,9 +46,3 @@ gcloud run deploy asilo-backend --source . --region us-central1 \
 # frontend
 cd frontend && npm ci && npm run build && cd .. && firebase deploy --only hosting
 ```
-
-## Notas
-
-- En producción el frontend llama al backend en `/api` (ver `frontend/.env.production` y `firebase.json`).
-- El servidor usa la hora de México (`TZ` en el `Dockerfile`).
-- **Nunca** subir el contenido de `backend/credentials/`.
