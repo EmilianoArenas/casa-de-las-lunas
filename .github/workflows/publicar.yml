@@ -1,0 +1,101 @@
+# Publica en https://amraam.xyz cada vez que se hace merge a main.
+# Solo publica la parte que cambio: backend (Cloud Run) y/o frontend (Firebase Hosting).
+# Tambien se puede lanzar a mano desde GitHub: Actions -> Publicar en amraam.xyz -> Run workflow.
+
+name: Publicar en amraam.xyz
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# nunca dos publicaciones al mismo tiempo; si llega otra, espera su turno
+concurrency:
+  group: publicar-produccion
+  cancel-in-progress: false
+
+env:
+  PROYECTO: bd-casa-de-las-lunas
+  REGION: us-central1
+  SERVICIO: asilo-backend
+
+jobs:
+  cambios:
+    name: Detectar que cambio
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filtro.outputs.backend }}
+      frontend: ${{ steps.filtro.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filtro
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - 'requirements.txt'
+              - 'Dockerfile'
+              - '.gcloudignore'
+            frontend:
+              - 'frontend/**'
+              - 'firebase.json'
+
+  backend:
+    name: Backend (Cloud Run)
+    needs: cambios
+    if: needs.cambios.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # mismas opciones que el despliegue manual; el acceso publico ya quedo configurado
+      - name: Desplegar en Cloud Run
+        run: |
+          gcloud run deploy "$SERVICIO" \
+            --source . \
+            --project "$PROYECTO" \
+            --region "$REGION" \
+            --memory 512Mi \
+            --min-instances 0 \
+            --set-env-vars GOOGLE_CLOUD_PROJECT="$PROYECTO" \
+            --quiet
+
+  frontend:
+    name: Frontend (Firebase Hosting)
+    needs: [cambios, backend]
+    # va despues del backend; se publica si el backend salio bien o no hacia falta publicarlo
+    if: >-
+      always() &&
+      needs.cambios.result == 'success' &&
+      needs.backend.result != 'failure' &&
+      needs.backend.result != 'cancelled' &&
+      (needs.cambios.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Compilar
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Publicar en Firebase Hosting
+        run: npx --yes firebase-tools@latest deploy --only hosting --project "$PROYECTO" --non-interactive
