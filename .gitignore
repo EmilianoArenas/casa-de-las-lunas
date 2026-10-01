@@ -1,0 +1,23 @@
+# --- CLAVES: nunca subir ---
+backend/credentials/
+*.pem
+*service-account*.json
+.env.local
+.env.*.local
+
+# --- dependencias (se instalan con pip / npm) ---
+venv/
+.venv/
+node_modules/
+
+# --- archivos generados ---
+__pycache__/
+*.pyc
+frontend/dist/
+.firebase/
+*.zip
+
+# --- editor y sistema ---
+.idea/
+.DS_Store
+Thumbs.db

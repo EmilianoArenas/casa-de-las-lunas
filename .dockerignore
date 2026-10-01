@@ -1,0 +1,11 @@
+# nunca subir claves al contenedor: en Cloud Run se usa la cuenta de servicio del servidor
+backend/credentials/
+
+venv/
+frontend/
+**/__pycache__/
+**/*.pyc
+.vscode/
+.firebase/
+firebase.json
+.firebaserc

@@ -1,0 +1,97 @@
+import re
+import unicodedata
+
+from app.firebase.connection import db
+from app.services.administracion_medicamentos import (fecha_ultima_administracion, calcular_proxima_toma)
+from app.services.consultas import en_paralelo
+from app.services.estado_dia import obtener_estado_del_dia
+
+PALABRAS_IGNORADAS = {
+    "hola", "soy", "yo", "me", "llamo", "mi", "nombre", "es", "el", "la",
+    "buenos", "buenas", "dias", "tardes", "noches",
+    "senor", "senora", "senorita", "don", "dona",
+}
+
+
+def palabras_normalizadas(texto):
+    #minusculas y sin acentos para que "María" y "maria" coincidan
+    nfkd = unicodedata.normalize("NFKD", (texto or "").lower())
+    sin_acentos = "".join(c for c in nfkd if not unicodedata.combining(c))
+    return re.findall(r"[a-z]+", sin_acentos)
+
+
+def datos_publicos(residente_id, datos):
+    return {
+        "id": residente_id,
+        "nombre": datos.get("nombre"),
+        "apellidos": datos.get("apellidos"),
+        "fecha_nacimiento": datos.get("fecha_nacimiento"),
+        "gustos": datos.get("gustos"),
+    }
+
+
+def buscar_residentes_por_nombre(texto):
+    palabras = [p for p in palabras_normalizadas(texto) if p not in PALABRAS_IGNORADAS]
+    if not palabras:
+        return []
+
+    encontrados = []
+    for residente in db.collection("residentes").stream():
+        datos = residente.to_dict()
+
+        if datos.get("es_platilla") is True:
+            continue
+
+        nombre_completo = f"{datos.get('nombre') or ''} {datos.get('apellidos') or ''}"
+        palabras_residente = set(palabras_normalizadas(nombre_completo))
+
+        if all(palabra in palabras_residente for palabra in palabras):
+            encontrados.append(datos_publicos(residente.id, datos))
+    return encontrados
+
+
+def obtener_residente_publico(residente_id):
+    residente = db.collection("residentes").document(residente_id).get()
+    if not residente.exists:
+        return None
+    return datos_publicos(residente.id, residente.to_dict())
+
+
+def calcular_proxima_medicacion(residente_id):
+    medicamentos = (db.collection("residentes").document(residente_id).collection("medicamentos").stream())
+
+    mejor_medicamento = None
+    mejor_fecha = None
+
+    for medicamento in medicamentos:
+        datos = medicamento.to_dict()
+
+        proxima_toma = calcular_proxima_toma(datos, fecha_ultima_administracion(medicamento))
+        if proxima_toma is None:
+            continue
+
+        if mejor_fecha is None or proxima_toma < mejor_fecha:
+            mejor_fecha = proxima_toma
+            mejor_medicamento = {
+                "medicamento": datos.get("nombre"),
+                "dosis": datos.get("dosis"),
+                "proxima_toma": proxima_toma.isoformat()
+            }
+
+    return mejor_medicamento or {
+        "medicamento": None,
+        "dosis": None,
+        "proxima_toma": None
+    }
+
+
+def resumen_portada(residente):
+    proxima_medicacion, estado = en_paralelo(
+        lambda: calcular_proxima_medicacion(residente["id"]),
+        lambda: obtener_estado_del_dia(residente["id"]),
+    )
+    return {
+        "residente": residente,
+        "proxima_medicacion": proxima_medicacion,
+        "estado": estado,
+    }

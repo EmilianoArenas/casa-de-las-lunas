@@ -1,0 +1,9 @@
+# el repositorio guarda saltos de linea LF; cada sistema los adapta al clonar
+* text=auto
+
+# archivos que se ejecutan en Linux (Cloud Run / Cloud Shell): siempre LF
+Dockerfile text eol=lf
+*.sh text eol=lf
+
+*.png binary
+*.jpg binary

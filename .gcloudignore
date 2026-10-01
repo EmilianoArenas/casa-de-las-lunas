@@ -1,0 +1,8 @@
+# archivos que NO se suben a Google Cloud al desplegar el backend
+backend/credentials/
+venv/
+frontend/
+**/__pycache__/
+**/*.pyc
+.vscode/
+.firebase/
