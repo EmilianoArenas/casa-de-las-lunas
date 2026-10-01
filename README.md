@@ -32,18 +32,30 @@ npm run dev
 
 Abrir http://localhost:5173 en Chrome o Edge (el micrófono no funciona en otros navegadores).
 
+## Cómo trabajamos
+
+1. Nadie trabaja directo en `main`: cada tarea va en su propia rama (`git checkout -b nombre-de-la-tarea`).
+2. Al terminar se abre un **Pull Request** y otro integrante lo revisa.
+3. Al hacer **merge a `main`** se publica solo en https://amraam.xyz (ver abajo).
+
 ## Publicar cambios
 
-Desde Cloud Shell (https://shell.cloud.google.com), con el repositorio clonado en `~/asilo`:
+**Automático:** cada merge a `main` ejecuta [`.github/workflows/publicar.yml`](.github/workflows/publicar.yml), que publica solo lo que cambió:
+- `backend/`, `requirements.txt` o `Dockerfile` → Cloud Run
+- `frontend/` o `firebase.json` → Firebase Hosting (después del backend)
+
+El avance se ve en la pestaña **Actions** de GitHub. Para publicar todo a mano: **Actions → Publicar en amraam.xyz → Run workflow**.
+
+**Manual (respaldo)**, desde Cloud Shell con el repositorio en `~/asilo`:
 
 ```bash
 cd ~/asilo && git pull
 
-# si cambió el backend
-gcloud run deploy asilo-backend --source . --region us-central1 --allow-unauthenticated \
+# backend
+gcloud run deploy asilo-backend --source . --region us-central1 \
   --memory 512Mi --min-instances 0 --set-env-vars GOOGLE_CLOUD_PROJECT=bd-casa-de-las-lunas
 
-# si cambió el frontend
+# frontend
 cd frontend && npm ci && npm run build && cd .. && firebase deploy --only hosting
 ```
 
