@@ -13,6 +13,7 @@ from app.routers.residentes import (
 )
 from app.services.dictado import construir_texto
 from app.services.dictado import FRASES_FIJAS
+from app.services.respuestas import FRASES_FIJAS_ASISTENTE
 from app.services.voz import obtener_genero, guardar_genero, sintetizar, audio_de_dictado, precalentar
 
 router = APIRouter()
@@ -39,7 +40,7 @@ def cambiar_configuracion_voz(config: VozConfig, credentials: HTTPAuthorizationC
         raise HTTPException(status_code=403, detail="Solo el dueno puede cambiar la voz")
 
     guardar_genero(config.genero)
-    precalentar(FRASES_FIJAS)
+    precalentar(FRASES_FIJAS + FRASES_FIJAS_ASISTENTE)
     return {"genero": config.genero}
 
 

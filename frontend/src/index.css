@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@custom-variant mediano (@media (max-height: 760px));
+@custom-variant bajo (@media (max-height: 560px));
 
 @theme {
   --color-fondo: #f2f6f8;
@@ -12,7 +14,6 @@
   --animate-respirar: respirar 4.5s ease-in-out infinite;
   --animate-onda: onda 2.4s ease-out infinite;
 
-  /* entrada de la portada */
   --animate-revelar: revelar 1.6s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-entrada: aparecer 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-emerger: emerger 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;

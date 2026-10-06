@@ -9,3 +9,6 @@ frontend/
 .firebase/
 firebase.json
 .firebaserc
+
+# pruebas: no se necesitan en el servidor
+backend/tests/

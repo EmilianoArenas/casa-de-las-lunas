@@ -6,3 +6,6 @@ frontend/
 **/*.pyc
 .vscode/
 .firebase/
+
+# pruebas: no se necesitan en el servidor
+backend/tests/

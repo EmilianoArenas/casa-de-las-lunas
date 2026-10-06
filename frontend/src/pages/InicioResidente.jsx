@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Boton, Icono } from "../components/ui";
-import { useReconocimientoVoz } from "../hooks/useReconocimientoVoz";
+import { Icono } from "../components/ui";
+import { quitarPalabraClave, useReconocimientoVoz } from "../hooks/useReconocimientoVoz";
 import logo from "../assets/logo.png";
 import { API } from "../config";
 
@@ -12,16 +12,26 @@ const MENSAJES_ESTADO = {
 };
 
 const AUDIO_SILENCIO = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-
-const TOQUES_ACCESO = 5;
-const VENTANA_TOQUES_MS = 3000;
-
-// sin tocar la pantalla este tiempo, se regresa a la portada para el siguiente residente
 const REGRESAR_A_PORTADA_MS = 2 * 60 * 1000;
-// leer en voz alta la informacion en cuanto se encuentra al residente
-const LEER_AL_ENCONTRAR = true;
-// el backend guarda los audios de un dictado 5 minutos (DICTADO_VIGENCIA en services/voz.py)
-const DICTADO_REUTILIZABLE_MS = 4 * 60 * 1000;
+const MAX_SEGUIMIENTOS = 5;
+const MAX_INTENTOS_IDENTIFICAR = 4;
+const ESPERA_TRAS_FALLA_MS = 5000;
+
+const FRASES_LUNA = {
+    pregunta_inicial: "¿En qué puedo ayudarte?",
+    saludo: "Hola, soy Luna. ¿Cómo te llamas?",
+    no_escuche: "No te escuché bien. ¿Me lo repites?",
+    no_encontrado: "No encontré a nadie con ese nombre. ¿Me dices tu nombre y tu apellido?",
+    pide_fecha: "Encontré a más de una persona con ese nombre. ¿Me podrías decir también tu fecha de nacimiento?",
+    sigue_ambiguo: "Todavía no sé quién eres. Por favor pide ayuda a tu enfermero.",
+    pide_ayuda: "No pude encontrar tu información. Por favor pide ayuda a tu enfermero.",
+    recordatorio: "Cuando me necesites, solo di: Oye, Luna.",
+    error: "Tuve un problema para buscar tu información. Avisa a tu enfermero.",
+};
+const SIN_CONEXION = "No hay conexión con el sistema. Avisa a tu enfermero.";
+const SESION_EXPIRADA = "Por tu seguridad, necesito que me digas tu nombre otra vez.";
+
+const pausa = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function saludoSegunHora() {
     const hora = new Date().getHours();
@@ -39,22 +49,15 @@ function fechaDeHoy() {
     return fecha.charAt(0).toUpperCase() + fecha.slice(1);
 }
 
-// tocar el logo 5 veces seguidas abre el acceso del personal
 function Logo({ irALogin, className = "" }) {
-    const toques = useRef([]);
-
-    function contarToque() {
-        const ahora = Date.now();
-        toques.current = [...toques.current, ahora].filter((t) => ahora - t < VENTANA_TOQUES_MS);
-
-        if (toques.current.length >= TOQUES_ACCESO) {
-            toques.current = [];
-            irALogin();
-        }
-    }
-
     return (
-        <div onClick={contarToque} className={`touch-manipulation select-none ${className}`}>
+        <div
+            onClick={(evento) => {
+                evento.stopPropagation();
+                irALogin();
+            }}
+            className={`cursor-pointer touch-manipulation select-none ${className}`}
+        >
             <img
                 src={logo}
                 alt="La Casa de las Lunas Lindavista"
@@ -69,10 +72,10 @@ function Tarjeta({ titulo, icono, retraso = 0, className = "", children }) {
     return (
         <section
             style={{ animationDelay: `${retraso}ms` }}
-            className={`animate-aparecer rounded-3xl bg-contenedor p-7 text-fondo shadow-xl shadow-contenedor/10 md:p-9 ${className}`}
+            className={`@container animate-aparecer rounded-3xl bg-contenedor p-[clamp(0.75rem,calc(var(--e)*2.4vh),2.25rem)] text-fondo shadow-xl shadow-contenedor/10 ${className}`}
         >
-            <h2 className="mb-6 flex items-center gap-3 text-xl font-semibold text-fondo/70 md:text-2xl">
-                <Icono nombre={icono} />
+            <h2 className="mb-[clamp(0.375rem,calc(var(--e)*1.5vh),1.5rem)] flex items-center gap-2.5 text-[clamp(0.95rem,calc(var(--e)*2vh),1.5rem)] font-semibold text-fondo/70">
+                <Icono nombre={icono} className="h-[1.3em] w-[1.3em] shrink-0" />
                 {titulo}
             </h2>
             {children}
@@ -82,14 +85,16 @@ function Tarjeta({ titulo, icono, retraso = 0, className = "", children }) {
 
 function Dato({ etiqueta, children }) {
     return (
-        <div>
-            <p className="text-xl text-fondo/70">{etiqueta}</p>
-            <p className="mt-1 text-3xl font-semibold leading-snug md:text-4xl">{children}</p>
+        <div className="min-w-0">
+            <p className="text-[clamp(0.8rem,calc(var(--e)*1.8vh),1.25rem)] text-fondo/70">{etiqueta}</p>
+            <p className="break-words text-[clamp(1.1rem,min(8.5cqw,calc(var(--e)*3.4vh)),2.5rem)] font-semibold leading-snug">
+                {children}
+            </p>
         </div>
     );
 }
 
-function IconoMicrofono({ className = "h-16 w-16 md:h-20 md:w-20" }) {
+function IconoMicrofono({ className }) {
     return (
         <svg
             viewBox="0 0 24 24"
@@ -109,7 +114,7 @@ function IconoMicrofono({ className = "h-16 w-16 md:h-20 md:w-20" }) {
     );
 }
 
-function IconoAltavoz() {
+function IconoAltavoz({ className }) {
     return (
         <svg
             viewBox="0 0 24 24"
@@ -119,7 +124,7 @@ function IconoAltavoz() {
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
-            className="h-16 w-16 md:h-20 md:w-20"
+            className={className}
         >
             <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" />
             <path d="M15.5 8.5a5 5 0 0 1 0 7" />
@@ -128,23 +133,38 @@ function IconoAltavoz() {
     );
 }
 
-function BotonCircular({ icono, activo, cargando, verde, grande, etiqueta, etiquetaActiva, ariaLabel, ariaLabelActivo, deshabilitado, alPulsar }) {
-    const colorOnda = activo && verde ? "bg-emerald-400" : "bg-accion";
-    const tamano = grande ? "h-44 w-44 md:h-56 md:w-56" : "h-32 w-32 md:h-40 md:w-40";
+const ESTILOS_INDICADOR = {
+    dormida: "bg-contenedor/10 text-contenedor/40",
+    esperando: "animate-respirar bg-accion text-contenedor shadow-accion/30",
+    escuchando: "bg-contenedor text-accion ring-8 ring-accion shadow-contenedor/40",
+    pensando: "bg-contenedor text-accion ring-8 ring-accion/40 shadow-contenedor/40",
+    hablando: "bg-emerald-500 text-white ring-8 ring-emerald-300 shadow-emerald-500/40",
+    alerta: "bg-red-600 text-white ring-8 ring-red-300 shadow-red-600/40",
+};
+const COLOR_ONDA = { escuchando: "bg-accion", hablando: "bg-emerald-400", alerta: "bg-red-400" };
 
-    let estilo = "animate-respirar bg-accion text-contenedor shadow-accion/30";
-    if (cargando) {
-        estilo = "bg-contenedor text-accion ring-8 ring-accion shadow-contenedor/40";
-    } else if (activo) {
-        estilo = verde
-            ? "bg-emerald-500 text-white ring-8 ring-emerald-300 shadow-emerald-500/40"
-            : "bg-contenedor text-accion ring-8 ring-accion shadow-contenedor/40";
-    }
+const TAMANOS_INDICADOR = {
+    grande: {
+        circulo: "h-36 w-36 sm:h-44 sm:w-44 lg:h-56 lg:w-56 lg:mediano:h-44 lg:mediano:w-44 bajo:h-28 bajo:w-28",
+        icono: "h-20 w-20 sm:h-24 sm:w-24 lg:h-28 lg:w-28 lg:mediano:h-24 lg:mediano:w-24 bajo:h-14 bajo:w-14",
+        texto: "text-xl sm:text-2xl lg:text-3xl bajo:text-lg",
+    },
+    normal: {
+        circulo: "size-[clamp(3.5rem,calc(var(--e)*12vh),11rem)] bajo:size-16",
+        icono: "size-[clamp(2rem,calc(var(--e)*6.5vh),5.5rem)] bajo:size-9",
+        texto: "text-[clamp(1rem,calc(var(--e)*2.5vh),2rem)] bajo:text-base",
+    },
+};
+
+function IndicadorLuna({ estado, texto, nota, grande }) {
+    const colorOnda = COLOR_ONDA[estado];
+    const tamano = TAMANOS_INDICADOR[grande ? "grande" : "normal"];
+    const horizontal = grande ? "" : "bajo:flex-row";
 
     return (
-        <div className="flex flex-col items-center gap-5">
-            <div className="relative rounded-full bg-accion/15 p-3 md:p-4">
-                {activo && (
+        <div className={`flex flex-col items-center gap-[clamp(0.5rem,calc(var(--e,1)*2vh),1.25rem)] bajo:gap-4 ${horizontal}`}>
+            <div aria-hidden="true" className="relative shrink-0 rounded-full bg-accion/15 p-2.5 sm:p-3 lg:p-4 bajo:p-2">
+                {colorOnda && (
                     <>
                         <span className={`absolute inset-0 animate-onda rounded-full ${colorOnda}`} />
                         <span
@@ -153,24 +173,42 @@ function BotonCircular({ icono, activo, cargando, verde, grande, etiqueta, etiqu
                         />
                     </>
                 )}
-                <button
-                    type="button"
-                    onClick={alPulsar}
-                    disabled={deshabilitado}
-                    aria-pressed={activo}
-                    aria-label={activo ? ariaLabelActivo : ariaLabel}
-                    className={`relative flex ${tamano} touch-manipulation items-center justify-center rounded-full shadow-lg transition-all duration-300 ease-out hover:scale-105 active:scale-95 focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-contenedor ${estilo}`}
+                <div
+                    className={`relative flex ${tamano.circulo} items-center justify-center rounded-full shadow-lg transition-all duration-300 ease-out ${ESTILOS_INDICADOR[estado]}`}
                 >
-                    {icono}
-                </button>
+                    {estado === "hablando" || estado === "alerta" ? (
+                        <IconoAltavoz className={tamano.icono} />
+                    ) : (
+                        <IconoMicrofono className={`${tamano.icono} ${estado === "pensando" ? "animate-pulse" : ""}`} />
+                    )}
+                </div>
             </div>
-            <p
-                key={activo ? etiquetaActiva : etiqueta}
-                className="animate-suave text-center text-2xl font-semibold text-contenedor md:text-3xl"
-            >
-                {activo ? etiquetaActiva : etiqueta}
-            </p>
+            <div className={`flex flex-col items-center text-center ${grande ? "" : "bajo:items-start bajo:text-left"}`}>
+                <p
+                    key={texto}
+                    role="status"
+                    aria-live="polite"
+                    className={`animate-suave max-w-xs text-balance font-semibold text-contenedor sm:max-w-md ${tamano.texto}`}
+                >
+                    {texto}
+                </p>
+                {nota && (
+                    <p className="mt-1 text-[clamp(0.8rem,calc(var(--e,1)*1.8vh),1.375rem)] text-contenedor/60">{nota}</p>
+                )}
+            </div>
         </div>
+    );
+}
+
+function AvisoFalla({ falla }) {
+    if (!falla) return null;
+    return (
+        <p
+            role="alert"
+            className="animate-suave mx-auto max-w-2xl rounded-3xl bg-red-700 px-6 py-4 text-center text-xl font-semibold text-white sm:px-7 sm:py-5 sm:text-2xl lg:text-3xl"
+        >
+            {falla}
+        </p>
     );
 }
 
@@ -210,335 +248,425 @@ function calcularEdad(fechaNacimiento) {
     return edad;
 }
 
-// el audio se crea al tocar un boton para que el navegador permita reproducirlo despues
-function prepararAudio() {
-    const audio = new Audio(AUDIO_SILENCIO);
-    audio.play().catch(() => {});
-    return audio;
-}
-
-// la entrada completa solo se ve al abrir la pagina; al volver de los datos de un residente es un fundido rapido
 let portadaYaMostrada = false;
 
-function Portada({ irALogin, escuchando, buscando, aviso, alPulsarMicrofono }) {
+function Portada({ irALogin, indicador, falla, requiereToque, alTocar }) {
     const [primeraVez] = useState(() => !portadaYaMostrada);
 
     useEffect(() => {
         portadaYaMostrada = true;
     }, []);
 
-    // devuelve className y style para un elemento con su animacion de entrada
     function entrada(clases, animacion, retraso = 0) {
         if (!primeraVez) return { className: `${clases} animate-suave` };
         return { className: `${clases} ${animacion}`, style: { animationDelay: `${retraso}ms` } };
     }
 
     return (
-        <main className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-fondo px-6 py-10">
+        <main
+            onClick={requiereToque ? alTocar : undefined}
+            className={`relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-fondo px-4 py-8 sm:px-6 sm:py-10 bajo:py-4 ${
+                requiereToque ? "cursor-pointer" : ""
+            }`}
+        >
             {/* resplandor suave detras del contenido */}
             <div
                 aria-hidden="true"
                 {...entrada(
-                    "pointer-events-none absolute left-1/2 top-1/2 h-[34rem] w-[34rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accion/35 blur-3xl",
+                    "pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[min(34rem,120vw)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accion/35 blur-3xl",
                     "animate-brillo"
                 )}
             />
 
-            <div className="relative flex w-full max-w-3xl flex-col items-center gap-6 md:gap-8">
-                <div {...entrada("", "animate-revelar")}>
-                    <Logo irALogin={irALogin} className="w-56 md:w-72" />
-                </div>
+            {/* en pantallas bajas (horizontal) el logo y el saludo van a un lado y Luna al otro */}
+            <div className="relative flex w-full max-w-3xl flex-col items-center gap-5 sm:gap-6 lg:gap-8 lg:mediano:gap-5 bajo:max-w-4xl bajo:flex-row bajo:justify-center bajo:gap-10">
+                <div className="flex flex-col items-center gap-5 sm:gap-6 lg:gap-8 bajo:gap-3">
+                    <div {...entrada("", "animate-revelar")}>
+                        <Logo irALogin={irALogin} className="w-44 sm:w-56 lg:w-72 lg:mediano:w-56 bajo:w-36" />
+                    </div>
 
-                <div className="text-center">
-                    <p {...entrada("font-titulo text-4xl font-bold text-contenedor md:text-5xl", "animate-entrada", 600)}>
-                        {saludoSegunHora()}
-                    </p>
-                    <p {...entrada("mt-2 text-xl text-contenedor/70 md:text-2xl", "animate-entrada", 800)}>
-                        {fechaDeHoy()}
-                    </p>
+                    <div className="text-center">
+                        <p {...entrada("font-titulo text-3xl font-bold text-contenedor sm:text-4xl lg:text-5xl bajo:text-2xl", "animate-entrada", 600)}>
+                            {saludoSegunHora()}
+                        </p>
+                        <p {...entrada("mt-1 text-lg text-contenedor/70 sm:mt-2 sm:text-xl lg:text-2xl bajo:text-base", "animate-entrada", 800)}>
+                            {fechaDeHoy()}
+                        </p>
+                    </div>
                 </div>
 
                 <div {...entrada("", "animate-emerger", 1100)}>
-                    <BotonCircular
-                        grande
-                        icono={<IconoMicrofono className="h-24 w-24 md:h-28 md:w-28" />}
-                        activo={escuchando}
-                        cargando={buscando}
-                        deshabilitado={buscando}
-                        etiqueta={buscando ? "Buscando tu información..." : "Toca el botón y di tu nombre"}
-                        etiquetaActiva="Te escucho, di tu nombre"
-                        ariaLabel="Decir mi nombre"
-                        ariaLabelActivo="Dejar de escuchar"
-                        alPulsar={alPulsarMicrofono}
-                    />
-                </div>
-
-                <div role="status" aria-live="polite" className="min-h-28 text-center">
-                    {aviso && (
-                        <div key={aviso.texto} className="animate-suave rounded-3xl bg-contenedor px-8 py-5 text-fondo">
-                            <p className="text-2xl font-semibold md:text-3xl">{aviso.texto}</p>
-                            {aviso.escuchado && (
-                                <p className="mt-2 text-xl text-fondo/70">Escuché: “{aviso.escuchado}”</p>
-                            )}
-                        </div>
-                    )}
+                    <IndicadorLuna grande {...indicador} />
                 </div>
             </div>
+
+            {falla && (
+                <div className="relative mt-6 w-full sm:mt-8 bajo:mt-3">
+                    <AvisoFalla falla={falla} />
+                </div>
+            )}
         </main>
     );
 }
 
-function InicioResidente({ irALogin }) {
-    const [info, setInfo] = useState(null); // { residente, proxima_medicacion, estado, dictado }
-    const [buscando, setBuscando] = useState(false);
-    const [aviso, setAviso] = useState(null); // { texto, escuchado }
-    const [dictado, setDictado] = useState("inactivo"); // inactivo | cargando | hablando
-    const audioRef = useRef(null);
-    const solicitudRef = useRef(0);
-    const terminarFraseRef = useRef(null);
-    const { escuchando, escuchar, detener } = useReconocimientoVoz();
+function textoIndicador(estado, conResidente, requiereToque) {
+    if (requiereToque) return "Toca la pantalla para despertar a Luna";
+    if (estado === "esperando") {
+        return conResidente ? "Di «Oye, Luna» y hazme una pregunta" : "Di «Oye, Luna» para empezar";
+    }
+    if (estado === "escuchando") return "Te escucho...";
+    if (estado === "pensando") return "Un momento...";
+    if (estado === "hablando") return "Luna está hablando";
+    if (estado === "alerta") return "Avisa al personal del asilo";
+    return "Despertando a Luna...";
+}
 
-    useEffect(() => () => {
-        audioRef.current?.pause();
-        window.speechSynthesis?.cancel();
+function InicioResidente({ irALogin }) {
+    const [activada, setActivada] = useState(false);
+    const [requiereToque, setRequiereToque] = useState(false);
+    const [info, setInfo] = useState(null); // { residente, proxima_medicacion, estado, dictado, sesion_id }
+    const [estado, setEstado] = useState("dormida"); // dormida | esperando | escuchando | pensando | hablando
+    const [falla, setFalla] = useState(null); // problema con el microfono o el navegador
+    const audioRef = useRef(null);
+    const infoRef = useRef(null);
+    const sesionRef = useRef(null);
+    const estadoRef = useRef("dormida");
+    const vivoRef = useRef(false);
+    const ultimaActividadRef = useRef(0);
+    const { escuchar, esperarPalabraClave, detener } = useReconocimientoVoz();
+
+    useEffect(() => {
+        const audio = new Audio(AUDIO_SILENCIO);
+        audio
+            .play()
+            .then(() => {
+                audioRef.current = audio;
+                setActivada(true);
+            })
+            .catch(() => setRequiereToque(true));
     }, []);
+
+    function activarConToque() {
+        const audio = new Audio(AUDIO_SILENCIO);
+        audio.play().catch(() => {});
+        audioRef.current = audio;
+        setRequiereToque(false);
+        setActivada(true);
+    }
+
+    useEffect(() => {
+        if (!activada) return;
+        let vivo = true;
+        vivoRef.current = true;
+
+        (async () => {
+            while (vivo) {
+                cambiarEstado("esperando");
+                let despertar;
+                try {
+                    despertar = await esperarPalabraClave();
+                    setFalla(null);
+                } catch (error) {
+                    setFalla(error.message);
+                    await pausa(ESPERA_TRAS_FALLA_MS);
+                    continue;
+                }
+                if (!vivo || !despertar) continue;
+
+                marcarActividad();
+                try {
+                    if (infoRef.current) await conversar(despertar.comando);
+                    else await identificar(despertar.comando);
+                } catch (error) {
+                    console.error(error);
+                }
+            }
+        })();
+
+        return () => {
+            vivo = false;
+            vivoRef.current = false;
+            detener();
+            audioRef.current?.pause();
+            window.speechSynthesis?.cancel();
+            cerrarSesion();
+        };
+    }, [activada]);
 
     useEffect(() => {
         if (!info) return;
-
-        let temporizador;
-        const reiniciar = () => {
-            clearTimeout(temporizador);
-            temporizador = setTimeout(volverAPortada, REGRESAR_A_PORTADA_MS);
-        };
-
-        reiniciar();
-        window.addEventListener("pointerdown", reiniciar);
-        return () => {
-            clearTimeout(temporizador);
-            window.removeEventListener("pointerdown", reiniciar);
-        };
+        const intervalo = setInterval(() => {
+            const inactivo = Date.now() - ultimaActividadRef.current > REGRESAR_A_PORTADA_MS;
+            if (inactivo && estadoRef.current === "esperando") volverAPortada();
+        }, 5000);
+        return () => clearInterval(intervalo);
     }, [info]);
 
-    async function alternarMicrofono() {
-        if (escuchando) {
-            detener();
-            return;
-        }
-
-        const audio = LEER_AL_ENCONTRAR ? prepararAudio() : null;
-        setAviso(null);
-
-        let texto;
-        try {
-            texto = await escuchar();
-        } catch (error) {
-            setAviso({ texto: error.message });
-            return;
-        }
-
-        if (texto === null) return; // se cancelo
-        if (!texto.trim()) {
-            setAviso({ texto: "No te escuché. Toca el botón e intenta otra vez." });
-            return;
-        }
-
-        setBuscando(true);
-        try {
-            const respuesta = await fetch(`${API}/portada/buscar?nombre=${encodeURIComponent(texto)}`);
-            const datos = await respuesta.json();
-            if (!respuesta.ok) {
-                setAviso({ texto: datos.detail || "No pude buscar tu información.", escuchado: texto });
-                return;
-            }
-
-            setInfo({ ...datos, dictadoPreparadoEn: Date.now() });
-            if (audio) reproducirDictado(datos.dictado, audio);
-        } catch (error) {
-            console.error(error);
-            setAviso({ texto: "No hay conexión con el sistema. Avisa a tu enfermero." });
-        } finally {
-            setBuscando(false);
-        }
+    function cambiarEstado(nuevo) {
+        estadoRef.current = nuevo;
+        setEstado(nuevo);
     }
 
-    function detenerDictado() {
-        solicitudRef.current++;
-        audioRef.current?.pause();
-        audioRef.current = null;
-        window.speechSynthesis?.cancel();
-        terminarFraseRef.current?.();
-        setDictado("inactivo");
+    function marcarActividad() {
+        ultimaActividadRef.current = Date.now();
+    }
+
+    function cerrarSesion() {
+        const sesion = sesionRef.current;
+        sesionRef.current = null;
+        if (sesion) {
+            fetch(`${API}/asistente/sesion/${encodeURIComponent(sesion)}`, { method: "DELETE", keepalive: true })
+                .catch(() => {});
+        }
     }
 
     function volverAPortada() {
-        detenerDictado();
-        detener();
+        cerrarSesion();
+        infoRef.current = null;
         setInfo(null);
-        setAviso(null);
     }
 
-    // reproduce una frase y espera a que termine; si su audio falla, la dice la voz del navegador
-    function decirFrase(audio, url, texto, vigente, alEmpezar) {
+    function decir(url, texto, estadoAlHablar = "hablando") {
         return new Promise((resolve) => {
-            let respaldo = false;
-            terminarFraseRef.current = resolve;
+            if (!vivoRef.current) return resolve();
+            cambiarEstado(estadoAlHablar);
 
+            const audio = audioRef.current;
+            let terminado = false;
+            const fin = () => {
+                if (terminado) return;
+                terminado = true;
+                marcarActividad();
+                resolve();
+            };
             const usarNavegador = () => {
-                if (respaldo || !vigente()) return resolve();
-                respaldo = true;
-                audio.onended = audio.onerror = null;
-                alEmpezar();
-                hablarConNavegador(texto, resolve);
+                if (terminado) return;
+                if (audio) audio.onended = audio.onerror = null;
+                hablarConNavegador(texto, fin);
             };
 
-            audio.onplaying = alEmpezar;
-            audio.onended = resolve;
+            if (!url || !audio) return usarNavegador();
+            audio.onended = fin;
             audio.onerror = usarNavegador;
             audio.src = url;
             audio.play().catch(usarNavegador);
         });
     }
 
-    // dictado = { id, frases }: el backend ya esta sintetizando las frases en orden
-    async function reproducirDictado(dictadoPreparado, audio) {
-        const solicitud = ++solicitudRef.current;
-        const vigente = () => solicitud === solicitudRef.current;
-        const alEmpezar = () => vigente() && setDictado("hablando");
-
-        audioRef.current = audio;
-        setDictado("cargando");
-
-        const { id, frases } = dictadoPreparado;
-        for (let i = 0; i < frases.length && vigente(); i++) {
-            await decirFrase(audio, `${API}/voz/dictado/${id}/${i}`, frases[i], vigente, alEmpezar);
-        }
-
-        if (vigente()) detenerDictado();
+    function decirFrase(clave) {
+        return decir(`${API}/asistente/audio/${clave}`, FRASES_LUNA[clave]);
     }
 
-    async function alternarDictado() {
-        if (dictado !== "inactivo") {
-            detenerDictado();
-            return;
-        }
-
-        const audio = prepararAudio();
-
-        // el dictado de la busqueda sigue en el backend: se repite sin volver a consultar nada
-        if (Date.now() - info.dictadoPreparadoEn < DICTADO_REUTILIZABLE_MS) {
-            reproducirDictado(info.dictado, audio);
-            return;
-        }
-
-        const solicitud = ++solicitudRef.current;
-        setDictado("cargando");
-
+    async function escucharFrase() {
+        if (!vivoRef.current) return null;
+        cambiarEstado("escuchando");
         try {
-            const respuesta = await fetch(`${API}/portada/${info.residente.id}/dictado`);
-            const datos = await respuesta.json();
-            if (!respuesta.ok) {
-                throw new Error(datos.detail || "Error al preparar el dictado.");
-            }
-            if (solicitud !== solicitudRef.current) return; // lo detuvieron mientras cargaba
+            const texto = await escuchar();
+            if (texto === null) return null;
+            marcarActividad();
+            return quitarPalabraClave(texto);
+        } catch (error) {
+            setFalla(error.message);
+            return "";
+        }
+    }
 
-            setInfo((actual) => ({ ...actual, dictado: datos, dictadoPreparadoEn: Date.now() }));
-            reproducirDictado(datos, audio);
+    async function preguntarYEscuchar(clave) {
+        await decirFrase(clave);
+        return escucharFrase();
+    }
+
+    async function buscarResidente(nombre, fecha) {
+        const parametros = new URLSearchParams({ nombre });
+        if (fecha) parametros.set("fecha_nacimiento", fecha);
+        try {
+            const respuesta = await fetch(`${API}/portada/buscar?${parametros}`);
+            return { ok: respuesta.ok, status: respuesta.status, datos: await respuesta.json() };
         } catch (error) {
             console.error(error);
-            if (solicitud === solicitudRef.current) detenerDictado();
+            return { ok: false, status: 0, datos: null };
         }
     }
+
+    async function identificar(comando) {
+        let nombre = comando || (await preguntarYEscuchar("saludo"));
+        let fecha = null;
+
+        for (let intento = 0; intento < MAX_INTENTOS_IDENTIFICAR; intento++) {
+            if (nombre === null || !vivoRef.current) return;
+            if (!nombre.trim()) {
+                nombre = await preguntarYEscuchar("no_escuche");
+                continue;
+            }
+
+            cambiarEstado("pensando");
+            const { ok, status, datos } = await buscarResidente(nombre, fecha);
+
+            if (ok) return bienvenida(datos);
+            if (datos?.requiere === "fecha_nacimiento") {
+                fecha = await preguntarYEscuchar("pide_fecha");
+                if (fecha === null) return;
+            } else if (status === 404) {
+                fecha = null;
+                nombre = await preguntarYEscuchar("no_encontrado");
+            } else {
+                await decirFrase(status === 409 ? "sigue_ambiguo" : "error");
+                return;
+            }
+        }
+        await decirFrase("pide_ayuda");
+    }
+
+    async function bienvenida(datos) {
+        sesionRef.current = datos.sesion_id ?? null;
+        infoRef.current = datos;
+        setInfo(datos);
+
+        // el backend ya esta sintetizando el dictado frase por frase
+        const { id, frases } = datos.dictado;
+        for (let i = 0; i < frases.length && vivoRef.current && infoRef.current === datos; i++) {
+            await decir(`${API}/voz/dictado/${id}/${i}`, frases[i]);
+        }
+
+        if (sesionRef.current && infoRef.current === datos) await conversar("");
+    }
+
+    async function enviarPregunta(texto) {
+        if (!sesionRef.current) return { texto: SESION_EXPIRADA, audio: null, sesion_activa: false };
+        try {
+            const respuesta = await fetch(`${API}/asistente/preguntar`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sesion_id: sesionRef.current, texto }),
+            });
+            if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+            return await respuesta.json();
+        } catch (error) {
+            console.error(error);
+            return { texto: SIN_CONEXION, audio: null, sesion_activa: true };
+        }
+    }
+
+    async function conversar(comando) {
+        let pregunta = comando || (await preguntarYEscuchar("pregunta_inicial"));
+        if (pregunta === "") {
+            await decirFrase("recordatorio");
+            return;
+        }
+
+        for (let turno = 0; pregunta && turno < MAX_SEGUIMIENTOS; turno++) {
+            cambiarEstado("pensando");
+            const datos = await enviarPregunta(pregunta);
+            if (!vivoRef.current) return;
+
+            const url = datos.audio ? `data:audio/mpeg;base64,${datos.audio}` : null;
+            await decir(url, datos.texto, datos.alerta ? "alerta" : "hablando");
+
+            if (datos.sesion_activa === false) {
+                if (datos.intencion === "CHANGE_RESIDENT") {
+                    // otra persona se presento: se cierra la sesion anterior y se le identifica
+                    volverAPortada();
+                    return identificar(pregunta);
+                }
+                // despedida o sesion vencida: el siguiente residente empieza desde la portada
+                volverAPortada();
+                return;
+            }
+            pregunta = await escucharFrase();
+        }
+    }
+
+    const indicador = { estado, texto: textoIndicador(estado, Boolean(info), requiereToque) };
 
     if (!info) {
         return (
             <Portada
                 irALogin={irALogin}
-                escuchando={escuchando}
-                buscando={buscando}
-                aviso={aviso}
-                alPulsarMicrofono={alternarMicrofono}
+                indicador={indicador}
+                falla={falla}
+                requiereToque={requiereToque}
+                alTocar={activarConToque}
             />
         );
     }
 
-    const { residente, proxima_medicacion: proximaMedicacion, estado } = info;
+    return <VistaResidente info={info} indicador={indicador} falla={falla} irALogin={irALogin} />;
+}
+
+function VistaResidente({ info, indicador, falla, irALogin }) {
+    const { residente, proxima_medicacion: proximaMedicacion, estado: estadoSalud } = info;
 
     return (
-        <main className="min-h-dvh bg-fondo px-6 py-8 md:px-10 md:py-10">
-            <div className="mx-auto flex max-w-5xl flex-col gap-8 md:gap-10">
+        <main className="flex min-h-dvh flex-col bg-fondo px-4 py-[clamp(0.5rem,calc(var(--e)*2.5vh),2.5rem)] [--e:0.8] max-sm:[@media(max-height:700px)]:[--e:0.65] sm:px-6 sm:[--e:1] lg:px-10 lg:[--e:1.2] bajo:[--e:0.9]">
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-[clamp(0.4rem,calc(var(--e)*2.2vh),2rem)]">
                 <header className="flex animate-suave items-center justify-between gap-4">
-                    <Logo irALogin={irALogin} className="w-36 md:w-44" />
-                    <Boton variante="fantasma" className="px-6! py-4! text-xl!" onClick={volverAPortada}>
-                        <Icono nombre="flecha" className="h-6 w-6" />
-                        Volver al inicio
-                    </Boton>
+                    <Logo irALogin={irALogin} className="w-[clamp(4.5rem,calc(var(--e)*13vh),11rem)] shrink-0" />
+                    <p className="text-right text-[clamp(0.85rem,calc(var(--e)*2vh),1.5rem)] text-contenedor/70">
+                        {fechaDeHoy()}
+                    </p>
                 </header>
 
                 <div className="animate-aparecer text-center">
-                    <p className="text-xl text-contenedor/70 md:text-2xl">{fechaDeHoy()}</p>
-                    <p className="mt-3 text-2xl text-contenedor md:text-3xl">{saludoSegunHora()}</p>
-                    <h1 className="mt-1 font-titulo text-5xl font-bold text-contenedor md:text-7xl">
+                    <p className="text-[clamp(1rem,calc(var(--e)*2.6vh),2rem)] text-contenedor">{saludoSegunHora()}</p>
+                    <h1 className="break-words font-titulo text-[clamp(1.6rem,min(9vw,calc(var(--e)*6.5vh)),5rem)] font-bold leading-tight text-contenedor">
                         {residente.nombre}
                     </h1>
                 </div>
 
-                <div className="grid gap-6 md:grid-cols-2 md:gap-8">
-                    <Tarjeta titulo="Próxima medicación" icono="reloj" retraso={150}>
-                        {proximaMedicacion && proximaMedicacion.proxima_toma ? (
-                            <>
-                                <p className="font-titulo text-6xl font-bold md:text-7xl">
-                                    {new Date(proximaMedicacion.proxima_toma).toLocaleTimeString("es-MX", {
-                                        hour: "numeric",
-                                        minute: "2-digit",
-                                    })}
+                <div className="@container">
+                    <div className="grid gap-[clamp(0.4rem,calc(var(--e)*2vh),2rem)] @2xl:grid-cols-2 @5xl:grid-cols-3 bajo:grid-cols-3">
+                        <Tarjeta titulo="Próxima medicación" icono="reloj" retraso={150}>
+                            {proximaMedicacion && proximaMedicacion.proxima_toma ? (
+                                <>
+                                    <p className="font-titulo text-[clamp(1.75rem,min(18cqw,calc(var(--e)*6.5vh)),5rem)] font-bold leading-none">
+                                        {new Date(proximaMedicacion.proxima_toma).toLocaleTimeString("es-MX", {
+                                            hour: "numeric",
+                                            minute: "2-digit",
+                                        })}
+                                    </p>
+                                    <p className="mt-[clamp(0.25rem,calc(var(--e)*1.2vh),1rem)] break-words text-[clamp(1rem,min(7cqw,calc(var(--e)*2.8vh)),2rem)]">
+                                        {proximaMedicacion.medicamento}
+                                        <span className="text-fondo/70"> · {proximaMedicacion.dosis}</span>
+                                    </p>
+                                </>
+                            ) : (
+                                <p className="text-[clamp(1.15rem,min(8cqw,calc(var(--e)*3.4vh)),2rem)] leading-snug">
+                                    No hay una próxima toma registrada.
                                 </p>
-                                <p className="mt-4 text-2xl md:text-3xl">
-                                    {proximaMedicacion.medicamento}
-                                    <span className="text-fondo/70"> · {proximaMedicacion.dosis}</span>
-                                </p>
-                            </>
-                        ) : (
-                            <p className="text-3xl leading-snug">No hay una próxima toma registrada.</p>
-                        )}
-                    </Tarjeta>
+                            )}
+                        </Tarjeta>
 
-                    <Tarjeta titulo="¿Cómo estuviste hoy?" icono="corazon" retraso={300}>
-                        <p
-                            key={estado}
-                            className="animate-suave font-titulo text-4xl font-bold leading-snug md:text-5xl"
+                        <Tarjeta titulo="¿Cómo estuviste hoy?" icono="corazon" retraso={300}>
+                            <p
+                                key={estadoSalud}
+                                className="animate-suave font-titulo text-[clamp(1.25rem,min(11cqw,calc(var(--e)*4.2vh)),3.25rem)] font-bold leading-tight text-balance"
+                            >
+                                {MENSAJES_ESTADO[estadoSalud] ?? MENSAJES_ESTADO.sin_datos}
+                            </p>
+                        </Tarjeta>
+
+                        <Tarjeta
+                            titulo="Sobre ti"
+                            icono="persona"
+                            retraso={450}
+                            className="@2xl:col-span-2 @5xl:col-span-1 bajo:col-span-1"
                         >
-                            {MENSAJES_ESTADO[estado] ?? MENSAJES_ESTADO.sin_datos}
-                        </p>
-                    </Tarjeta>
-
-                    <Tarjeta titulo="Sobre ti" icono="persona" retraso={450} className="md:col-span-2">
-                        <div className="grid gap-6 md:grid-cols-2 md:gap-8">
-                            <Dato etiqueta="Edad">
-                                {residente.fecha_nacimiento ? `${calcularEdad(residente.fecha_nacimiento)} años` : "—"}
-                            </Dato>
-                            <Dato etiqueta="Te gusta">{residente.gustos || "—"}</Dato>
-                        </div>
-                    </Tarjeta>
+                            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-[clamp(1rem,6cqw,2.5rem)]">
+                                <Dato etiqueta="Edad">
+                                    {residente.fecha_nacimiento ? `${calcularEdad(residente.fecha_nacimiento)} años` : "—"}
+                                </Dato>
+                                <Dato etiqueta="Te gusta">{residente.gustos || "—"}</Dato>
+                            </div>
+                        </Tarjeta>
+                    </div>
                 </div>
 
-                <div
-                    style={{ animationDelay: "500ms" }}
-                    className="flex animate-aparecer justify-center"
-                >
-                    <BotonCircular
-                        icono={<IconoAltavoz />}
-                        activo={dictado === "hablando"}
-                        cargando={dictado === "cargando"}
-                        verde
-                        deshabilitado={dictado === "cargando"}
-                        etiqueta={dictado === "cargando" ? "Un momento..." : "Toca para escuchar"}
-                        etiquetaActiva="Toca para parar"
-                        ariaLabel="Escuchar mi información"
-                        ariaLabelActivo="Dejar de escuchar"
-                        alPulsar={alternarDictado}
-                    />
+                {/* Luna: centrada en el espacio que queda debajo de los datos */}
+                <div style={{ animationDelay: "500ms" }} className="flex flex-1 animate-aparecer items-center justify-center">
+                    <IndicadorLuna {...indicador} nota="Para terminar, di «Oye, Luna, adiós»" />
                 </div>
+
+                <AvisoFalla falla={falla} />
             </div>
         </main>
     );

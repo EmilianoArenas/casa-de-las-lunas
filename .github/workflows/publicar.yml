@@ -64,7 +64,7 @@ jobs:
             --region "$REGION" \
             --memory 512Mi \
             --min-instances 0 \
-            --set-env-vars GOOGLE_CLOUD_PROJECT="$PROYECTO" \
+            --update-env-vars GOOGLE_CLOUD_PROJECT="$PROYECTO" \
             --quiet
 
   frontend:

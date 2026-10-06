@@ -1,10 +1,8 @@
 import os
 from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-
 from app.routers.RegistroEnfermero import router as enfermeros_router
 from app.routers.usuarios import router as usuarios_router
 from app.routers.residentes import router as residentes_router
@@ -17,14 +15,16 @@ from app.routers.resumen_diaro import router as resumen_diario_router
 from app.routers.voz import router as voz_router
 from app.routers.reportes import router as reportes_router
 from app.routers.portada import router as portada_router
+from app.routers.asistente import router as asistente_router
 from app.firebase.connection import db
 from app.services.dictado import FRASES_FIJAS
+from app.services.respuestas import FRASES_FIJAS_ASISTENTE
 from app.services.voz import iniciar_voz
 
 
 @asynccontextmanager
 async def lifespan(app):
-    iniciar_voz(FRASES_FIJAS)
+    iniciar_voz(FRASES_FIJAS + FRASES_FIJAS_ASISTENTE)
     yield
 
 class QuitarPrefijoApi:
@@ -74,6 +74,8 @@ app.include_router(voz_router)
 app.include_router(reportes_router)
 #portada (el residente dice su nombre)
 app.include_router(portada_router)
+#asistente de voz (preguntas del residente)
+app.include_router(asistente_router)
 
 @app.get("/")
 def root():
