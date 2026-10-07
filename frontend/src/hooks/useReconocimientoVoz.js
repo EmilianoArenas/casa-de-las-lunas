@@ -12,7 +12,7 @@ const SIN_SOPORTE = "Este navegador no puede escuchar. Usa Chrome o Edge.";
 
 const ERRORES_FATALES = ["not-allowed", "service-not-allowed", "audio-capture"];
 const ESPERA_REINTENTO_MS = 1000;
-const ESPERA_MAXIMA_MS = 15000;
+const ESPERA_MAXIMA_MS = 5000;
 
 const PREFIJOS = "oye|oiga|oi|oie|olle|hoy|hey|ey|hola|ok|okey";
 const CON_PREFIJO = new RegExp(`\\b(?:${PREFIJOS})[\\s,.!¡]+luna\\b[\\s,.!¡?¿]*`, "i");
@@ -52,24 +52,39 @@ export function useReconocimientoVoz() {
             const reconocimiento = nuevoReconocimiento(false);
             let texto = "";
             let cancelado = false;
+            let terminado = false;
+
+            const terminar = (valor) => {
+                if (terminado) return;
+                terminado = true;
+                cancelarRef.current = null;
+                setModo(null);
+                resolve(valor);
+            };
 
             reconocimiento.onresult = (evento) => {
-                texto = evento.results[0][0].transcript;
+                const resultado = evento.results[0];
+                texto = resultado[0].transcript;
+                if (resultado.isFinal) {
+                    // se entrega en cuanto llega: el navegador tarda en cerrar el reconocimiento
+                    terminar(texto);
+                    reconocimiento.abort();
+                }
             };
 
             reconocimiento.onerror = (evento) => {
+                if (terminado) return;
                 if (evento.error === "aborted") {
                     cancelado = true;
                 } else if (ERRORES[evento.error]) {
+                    terminado = true;
+                    cancelarRef.current = null;
+                    setModo(null);
                     reject(new Error(ERRORES[evento.error]));
                 }
             };
 
-            reconocimiento.onend = () => {
-                cancelarRef.current = null;
-                setModo(null);
-                resolve(cancelado ? null : texto);
-            };
+            reconocimiento.onend = () => terminar(cancelado ? null : texto);
 
             cancelarRef.current = () => reconocimiento.abort();
             setModo("frase");
@@ -102,6 +117,7 @@ export function useReconocimientoVoz() {
                 if (cancelado) return terminar(null);
 
                 actual = nuevoReconocimiento(true);
+                let errorDeRed = false;
 
                 actual.onresult = (evento) => {
                     for (let i = evento.resultIndex; i < evento.results.length; i++) {
@@ -120,6 +136,7 @@ export function useReconocimientoVoz() {
                     if (ERRORES_FATALES.includes(evento.error)) {
                         fallo = new Error(ERRORES[evento.error]);
                     } else if (evento.error === "network") {
+                        errorDeRed = true;
                         espera = Math.min(Math.max(espera * 2, ESPERA_REINTENTO_MS), ESPERA_MAXIMA_MS);
                     }
                 };
@@ -133,6 +150,8 @@ export function useReconocimientoVoz() {
                         setModo(null);
                         return reject(fallo);
                     }
+                    // una sesion sin error de red no debe heredar la espera de fallas anteriores
+                    if (!errorDeRed) espera = 0;
                     temporizador = setTimeout(iniciar, espera);
                 };
 

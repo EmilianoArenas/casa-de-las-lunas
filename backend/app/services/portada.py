@@ -1,4 +1,6 @@
 import re
+import threading
+import time
 import unicodedata
 
 from app.firebase.connection import db
@@ -30,23 +32,42 @@ def datos_publicos(residente_id, datos):
     }
 
 
+RESIDENTES_VIGENCIA = 60
+_residentes_cache = {"leido": 0.0, "lista": []}
+_residentes_bloqueo = threading.Lock()
+
+
+def _leer_residentes():
+    lista = []
+    for residente in db.collection("residentes").stream():
+        datos = residente.to_dict()
+        if datos.get("es_platilla") is True:
+            continue
+        nombre_completo = f"{datos.get('nombre') or ''} {datos.get('apellidos') or ''}"
+        lista.append((set(palabras_normalizadas(nombre_completo)), datos_publicos(residente.id, datos)))
+    return lista
+
+
+def _residentes(forzar=False):
+    # leer toda la coleccion en cada intento hacia lenta la identificacion por voz
+    with _residentes_bloqueo:
+        if forzar or time.monotonic() - _residentes_cache["leido"] > RESIDENTES_VIGENCIA:
+            _residentes_cache.update(lista=_leer_residentes(), leido=time.monotonic())
+        return _residentes_cache["lista"]
+
+
 def buscar_residentes_por_nombre(texto):
     palabras = [p for p in palabras_normalizadas(texto) if p not in PALABRAS_IGNORADAS]
     if not palabras:
         return []
 
-    encontrados = []
-    for residente in db.collection("residentes").stream():
-        datos = residente.to_dict()
+    def buscar(lista):
+        return [dict(publico) for nombres, publico in lista if all(p in nombres for p in palabras)]
 
-        if datos.get("es_platilla") is True:
-            continue
-
-        nombre_completo = f"{datos.get('nombre') or ''} {datos.get('apellidos') or ''}"
-        palabras_residente = set(palabras_normalizadas(nombre_completo))
-
-        if all(palabra in palabras_residente for palabra in palabras):
-            encontrados.append(datos_publicos(residente.id, datos))
+    encontrados = buscar(_residentes())
+    if not encontrados:
+        # puede ser un residente recien registrado: se vuelve a leer antes de decir que no existe
+        encontrados = buscar(_residentes(forzar=True))
     return encontrados
 
 

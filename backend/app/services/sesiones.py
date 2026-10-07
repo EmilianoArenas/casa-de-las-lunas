@@ -1,4 +1,5 @@
 import secrets
+import threading
 from datetime import datetime, timedelta
 from google.cloud.firestore_v1.base_query import FieldFilter
 from app import config
@@ -31,7 +32,8 @@ def _limpiar_vencidas(ahora):
 
 def crear_sesion(resident_id):
     ahora = datetime.now()
-    _limpiar_vencidas(ahora)
+    # la limpieza no debe retrasar la bienvenida del residente
+    threading.Thread(target=_limpiar_vencidas, args=(ahora,), daemon=True).start()
 
     session_id = secrets.token_urlsafe(24)
     _coleccion().document(session_id).set({
