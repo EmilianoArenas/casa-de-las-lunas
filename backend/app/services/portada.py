@@ -56,6 +56,11 @@ def _residentes(forzar=False):
         return _residentes_cache["lista"]
 
 
+def residentes_publicos(forzar=False):
+    """Residentes (sin plantillas) con sus datos publicos, desde el mismo cache de la portada."""
+    return [dict(publico) for _, publico in _residentes(forzar)]
+
+
 def buscar_residentes_por_nombre(texto):
     palabras = [p for p in palabras_normalizadas(texto) if p not in PALABRAS_IGNORADAS]
     if not palabras:

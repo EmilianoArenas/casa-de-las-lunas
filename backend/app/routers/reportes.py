@@ -7,12 +7,21 @@ from io import BytesIO
 from datetime import datetime
 from urllib.parse import unquote
 
+from pydantic import BaseModel, Field
+
 from app.firebase.connection import db
 from app.services.reportes import obtener_datos_reporte_rango
 from app.services.generador_pdf import crear_pdf_reporte
+from app.services.portada import residentes_publicos
+from app.services.reporte_voz import interpretar
+from app.services.voz import preparar_dictado, separar_frases
 
 router = APIRouter()
 security = HTTPBearer()
+
+
+class PedidoReporte(BaseModel):
+    texto: str = Field(default="", max_length=500)
 
 
 def verificar_dueno(credentials):
@@ -26,30 +35,54 @@ def verificar_dueno(credentials):
         raise HTTPException(status_code=403, detail="Solo el dueño puede generar reportes")
 
 
+#el dueno pide el reporte por voz: se entiende el residente y el periodo, y Luna contesta
+@router.post("/reportes/interpretar")
+def interpretar_pedido(pedido: PedidoReporte, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    verificar_dueno(credentials)
+
+    resultado = interpretar(pedido.texto, residentes_publicos())
+    if resultado["residente"] is None and not resultado["listo"]:
+        # puede ser un residente recien registrado: se vuelve a leer antes de preguntar
+        resultado = interpretar(pedido.texto, residentes_publicos(forzar=True))
+
+    try:
+        resultado["dictado"] = preparar_dictado(separar_frases(resultado["mensaje"]))
+    except Exception as e:
+        print("ERROR AL PREPARAR LA VOZ DEL REPORTE:", repr(e))
+        resultado["dictado"] = None
+    return resultado
+
+
 @router.get("/reportes/generar")
-def generar_reporte(nombre_paciente: str,fecha_inicio: str,fecha_fin: str,credentials: HTTPAuthorizationCredentials = Depends(security)):
+def generar_reporte(nombre_paciente: str,fecha_inicio: str,fecha_fin: str,residente_id: str | None = None,credentials: HTTPAuthorizationCredentials = Depends(security)):
 
     verificar_dueno(credentials)
 
     nombre_paciente = unquote(nombre_paciente).strip()
-    residentes = db.collection("residentes").stream()
-    residente_encontrado = None
 
-    for residente in residentes:
-        datos = residente.to_dict()
-        nombre_completo = (f"{datos.get('nombre', '')} "f"{datos.get('apellidos', '')}").strip()
+    if residente_id:
+        # el pedido por voz ya sabe que residente es
+        if not db.collection("residentes").document(residente_id).get().exists:
+            raise HTTPException(status_code=404, detail="No se encontró el paciente.")
+    else:
+        residentes = db.collection("residentes").stream()
+        residente_encontrado = None
 
-        if nombre_completo.lower() == nombre_paciente.lower():
-            residente_encontrado = residente
-            break
+        for residente in residentes:
+            datos = residente.to_dict()
+            nombre_completo = (f"{datos.get('nombre', '')} "f"{datos.get('apellidos', '')}").strip()
 
-    if residente_encontrado is None:
-        raise HTTPException(
-            status_code=404,
-            detail="No se encontró el paciente."
-        )
+            if nombre_completo.lower() == nombre_paciente.lower():
+                residente_encontrado = residente
+                break
 
-    residente_id = residente_encontrado.id
+        if residente_encontrado is None:
+            raise HTTPException(
+                status_code=404,
+                detail="No se encontró el paciente."
+            )
+
+        residente_id = residente_encontrado.id
 
     try:
         inicio = datetime.strptime(fecha_inicio, "%Y-%m-%d").date()
