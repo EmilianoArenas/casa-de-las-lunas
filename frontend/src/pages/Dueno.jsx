@@ -1,4 +1,5 @@
 import { Boton, Icono, Pagina, Tarjeta } from "../components/ui";
+import ReportesPorVoz from "../components/ReportesPorVoz";
 
 function Dueno({cerrarSesion,irARegistroResidente,irAreportes}){
     return(
@@ -25,10 +26,15 @@ function Dueno({cerrarSesion,irARegistroResidente,irAreportes}){
                         Registrar residente
                     </Boton>
                     <Boton onClick={irAreportes} className="shrink-0">
+                        <Icono nombre="documento" className="h-5 w-5" />
                         Reporte
                     </Boton>
                 </div>
             </Tarjeta>
+
+            <div className="mt-6">
+                <ReportesPorVoz />
+            </div>
         </Pagina>
     );
 }

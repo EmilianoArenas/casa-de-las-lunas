@@ -3,6 +3,7 @@ import { Icono } from "../components/ui";
 import { quitarPalabraClave, useReconocimientoVoz } from "../hooks/useReconocimientoVoz";
 import logo from "../assets/logo.png";
 import { API } from "../config";
+import { hablarConNavegador } from "../servicios/vozLuna";
 
 
 const MENSAJES_ESTADO = {
@@ -210,29 +211,6 @@ function AvisoFalla({ falla }) {
             {falla}
         </p>
     );
-}
-
-function hablarConNavegador(texto, alTerminar) {
-    if (!("speechSynthesis" in window)) {
-        alTerminar();
-        return;
-    }
-
-    const voces = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("es"));
-    const preferida =
-        voces.find((v) => /natural|online|neural/i.test(v.name)) ||
-        voces.find((v) => /google/i.test(v.name)) ||
-        voces[0];
-
-    const locucion = new SpeechSynthesisUtterance(texto);
-    locucion.lang = "es-MX";
-    locucion.rate = 0.9;
-    if (preferida) locucion.voice = preferida;
-    locucion.onend = alTerminar;
-    locucion.onerror = alTerminar;
-
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(locucion);
 }
 
 function calcularEdad(fechaNacimiento) {

@@ -17,6 +17,18 @@ const ICONOS = {
     mas: <path d="M12 5v14M5 12h14" />,
     flecha: <path d="M19 12H5m6-6-6 6 6 6" />,
     salir: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9" />,
+    documento: (
+        <>
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5M9 13h6M9 17h6" />
+        </>
+    ),
+    microfono: (
+        <>
+            <rect x="9" y="2" width="6" height="12" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7" />
+        </>
+    ),
 };
 
 export function Icono({ nombre, className = "h-7 w-7" }) {

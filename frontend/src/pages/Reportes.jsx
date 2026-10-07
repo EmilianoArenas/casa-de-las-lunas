@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { auth } from "../firebase/config";
 import { Boton, Icono, Pagina, Tarjeta } from "../components/ui";
-import { API } from "../config";
+import { descargarReporte } from "../servicios/reportes";
 
 function Reportes({ regresar }) {
 
@@ -31,51 +30,7 @@ function Reportes({ regresar }) {
         setMensaje("Generando reporte...");
         try {
 
-            const usuario = auth.currentUser;
-            if (!usuario) {
-                throw new Error("No hay una sesión iniciada.");
-            }
-            const token = await usuario.getIdToken();
-
-            const respuesta = await fetch(
-                `${API}/reportes/generar?nombre_paciente=${encodeURIComponent(nombrePaciente)}&fecha_inicio=${fechaInicio}&fecha_fin=${fechaFin}`,
-                {
-                    headers: {
-                        "Authorization": `Bearer ${token}`
-                    }
-                }
-            );
-
-            if (!respuesta.ok) {
-
-                const error = await respuesta.json();
-
-                throw new Error(
-                    error.detail ||
-                    "Error al generar el reporte."
-                );
-            }
-
-            const blob = await respuesta.blob();
-
-            const url = window.URL.createObjectURL(blob);
-
-            const enlace = document.createElement("a");
-
-            enlace.href = url;
-
-            enlace.download =
-                fechaInicio === fechaFin
-                    ? `reporte_${nombrePaciente}_${fechaInicio}.pdf`
-                    : `reportes_${nombrePaciente}_${fechaInicio}_${fechaFin}.zip`;
-
-            document.body.appendChild(enlace);
-
-            enlace.click();
-
-            enlace.remove();
-
-            window.URL.revokeObjectURL(url);
+            await descargarReporte({ nombre: nombrePaciente, fechaInicio, fechaFin });
 
             setMensaje(
                 "Reporte generado correctamente."
