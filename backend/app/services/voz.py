@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 import threading
 import time
 import uuid
@@ -35,7 +36,8 @@ _bloqueo = threading.Lock()
 _genero = None
 _genero_leido = 0
 _dictados = {}
-_ejecutor = ThreadPoolExecutor(max_workers=2)
+# varios hilos: las frases de un dictado se sintetizan a la vez y el precalentado no las bloquea
+_ejecutor = ThreadPoolExecutor(max_workers=6)
 
 
 def _api_key():
@@ -104,13 +106,18 @@ def sintetizar(texto, genero):
     return audio
 
 
-def _sintetizar_en_orden(pendientes, genero):
-    for frase, futuro in pendientes:
-        try:
-            futuro.set_result(sintetizar(frase, genero))
-        except Exception as e:
-            print("ERROR AL SINTETIZAR LA VOZ:", repr(e))
-            futuro.set_exception(e)
+def _sintetizar_frase(frase, genero, futuro):
+    try:
+        futuro.set_result(sintetizar(frase, genero))
+    except Exception as e:
+        print("ERROR AL SINTETIZAR LA VOZ:", repr(e))
+        futuro.set_exception(e)
+
+
+def separar_frases(texto):
+    # se sintetiza frase por frase para que la primera suene sin esperar al resto
+    frases = [f.strip() for f in re.split(r"(?<=[.!?…])\s+", texto or "") if f.strip()]
+    return frases or ([texto.strip()] if texto and texto.strip() else [])
 
 
 def preparar_dictado(frases):
@@ -127,8 +134,9 @@ def preparar_dictado(frases):
             pendientes.append((frase, futuro))
         futuros.append(futuro)
 
-    if pendientes:
-        _ejecutor.submit(_sintetizar_en_orden, pendientes, genero)
+    # la cola es FIFO: la primera frase empieza a sintetizarse antes que las demas
+    for frase, futuro in pendientes:
+        _ejecutor.submit(_sintetizar_frase, frase, genero, futuro)
 
     dictado_id = uuid.uuid4().hex
     ahora = time.monotonic()

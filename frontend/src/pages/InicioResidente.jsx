@@ -457,6 +457,13 @@ function InicioResidente({ irALogin }) {
         return decir(`${API}/asistente/audio/${clave}`, FRASES_LUNA[clave]);
     }
 
+    // el backend sintetiza las frases en segundo plano: la primera suena sin esperar a las demas
+    async function decirDictado({ id, frases }, estadoAlHablar = "hablando", sigue = () => true) {
+        for (let i = 0; i < frases.length && vivoRef.current && sigue(); i++) {
+            await decir(`${API}/voz/dictado/${id}/${i}`, frases[i], estadoAlHablar);
+        }
+    }
+
     async function escucharFrase() {
         if (!vivoRef.current) return null;
         cambiarEstado("escuchando");
@@ -522,17 +529,13 @@ function InicioResidente({ irALogin }) {
         infoRef.current = datos;
         setInfo(datos);
 
-        // el backend ya esta sintetizando el dictado frase por frase
-        const { id, frases } = datos.dictado;
-        for (let i = 0; i < frases.length && vivoRef.current && infoRef.current === datos; i++) {
-            await decir(`${API}/voz/dictado/${id}/${i}`, frases[i]);
-        }
+        await decirDictado(datos.dictado, "hablando", () => infoRef.current === datos);
 
         if (sesionRef.current && infoRef.current === datos) await conversar("");
     }
 
     async function enviarPregunta(texto) {
-        if (!sesionRef.current) return { texto: SESION_EXPIRADA, audio: null, sesion_activa: false };
+        if (!sesionRef.current) return { texto: SESION_EXPIRADA, dictado: null, sesion_activa: false };
         try {
             const respuesta = await fetch(`${API}/asistente/preguntar`, {
                 method: "POST",
@@ -543,7 +546,7 @@ function InicioResidente({ irALogin }) {
             return await respuesta.json();
         } catch (error) {
             console.error(error);
-            return { texto: SIN_CONEXION, audio: null, sesion_activa: true };
+            return { texto: SIN_CONEXION, dictado: null, sesion_activa: true };
         }
     }
 
@@ -559,8 +562,13 @@ function InicioResidente({ irALogin }) {
             const datos = await enviarPregunta(pregunta);
             if (!vivoRef.current) return;
 
-            const url = datos.audio ? `data:audio/mpeg;base64,${datos.audio}` : null;
-            await decir(url, datos.texto, datos.alerta ? "alerta" : "hablando");
+            const estadoAlHablar = datos.alerta ? "alerta" : "hablando";
+            if (datos.dictado) {
+                await decirDictado(datos.dictado, estadoAlHablar);
+            } else {
+                // sin dictado (sin conexion o fallo de voz): la voz del navegador dice el texto
+                await decir(null, datos.texto, estadoAlHablar);
+            }
 
             if (datos.sesion_activa === false) {
                 if (datos.intencion === "CHANGE_RESIDENT") {
