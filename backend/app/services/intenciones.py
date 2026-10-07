@@ -21,6 +21,7 @@ GET_MEDICATION_SCHEDULE = "GET_MEDICATION_SCHEDULE"
 GET_TODAY_SCHEDULE = "GET_TODAY_SCHEDULE"
 GET_APPOINTMENTS = "GET_APPOINTMENTS"
 MEDICATION_EXPLANATION = "MEDICATION_EXPLANATION"
+UNAVAILABLE_INFO = "UNAVAILABLE_INFO"
 GENERAL_CONVERSATION = "GENERAL_CONVERSATION"
 UNKNOWN = "UNKNOWN"
 
@@ -33,6 +34,7 @@ INTENCIONES_CON_DATOS = {
 
 MEDICINA = r"(medicina|medicinas|medicamento|medicamentos|pastilla|pastillas|tableta|tabletas|capsula|capsulas|gotas|jarabe|inyeccion|dosis|pildora|pildoras)"
 COMIDA = r"(comer|comida|desayun\w*|cenar|cena|alimentos?|ayunas)"
+SIGNO = r"(presion|temperatura|glucosa|azucar|oxigeno|oxigenacion|saturacion|pulso)"
 
 REGLAS = [
     (EMERGENCY, [
@@ -77,6 +79,15 @@ REGLAS = [
         r"\befectos? secundarios?\b", r"\bcontraindicaciones\b",
         r"\bexplica\w*\b.*" + MEDICINA,
     ]),
+    # datos que Luna no tiene: se contesta con honestidad en vez de dejar que Gemini los invente
+    # (va antes de la agenda para que "¿que hay de comer hoy?" no se lea como agenda de medicinas)
+    (UNAVAILABLE_INFO, [
+        r"\bclima\b", r"\bpronostico\b", r"\b(llov\w*|lluvia|llovizna)\b",
+        r"\bhace (frio|calor|sol|viento|aire)\b", r"\bque temperatura hace\b",
+        r"\b(temperatura|frio|calor)\b.*\b(afuera|fuera|calle|ambiente)\b",
+        r"\bnoticias\b", r"\bmenu\b",
+        r"\b(que|cual)\b.*\b(voy a|vamos a|hay de|hay para|nos van a dar de|me van a dar de|dan de) (comer|desayunar|cenar|comida|desayuno|cena)\b",
+    ]),
     (GET_TODAY_SCHEDULE, [
         r"\bprogramad[oa]s?\b", r"\bagenda\b", r"\bactividades\b",
         r"\b(que|cual\w*)\b.*\b(tengo|hay|hago|haremos|me toca)\b.*\bhoy\b",
@@ -84,10 +95,12 @@ REGLAS = [
     ]),
     (GET_APPOINTMENTS, [
         r"\bcitas?\b", r"\bconsultas?\b", r"\b(viene|vendra) (el |la |mi )?(doctor|doctora|medico|medica)\b",
-        r"\bvisitas?\b",
+        r"\bvisitas?\b", r"\bvisitar\w*\b", r"\bviene a verme\b",
     ]),
     (GET_MEDICATION_SCHEDULE, [
         r"\bme toca\w*\b", r"\bya (me )?toca\b",
+        # "¿ya me tome mi medicina?": se contesta con el horario (ultima y proxima toma)
+        r"\bya (me )?(tome|dieron|tomaron)\b",
         r"\b(a que hora|cuando)\b.*(" + MEDICINA + r"|\btom[oa]\b|\btomar\b)",
         r"\b(siguiente|proxima|proximo)\b.*" + MEDICINA, r"\bproxima toma\b",
         r"\bhorarios?\b.*" + MEDICINA, MEDICINA + r".*\bhorarios?\b",
@@ -110,8 +123,15 @@ REGLAS = [
         r"\bque (cosas )?me gusta\w*\b", r"\bmis gustos\b",
     ]),
     (GET_HEALTH_STATUS, [
-        r"\bsalud\b", r"\bcomo (estoy|me encuentro|sali|me fue)\b", r"\bmis signos\b",
-        r"\bmi (presion|temperatura|glucosa|azucar)\b", r"\bestoy bien\b",
+        r"\bsalud\b", r"\bestoy bien\b", r"\bsignos\b", r"\bvitales\b",
+        # "¿como estuviste hoy?" es el titulo de la tarjeta de la portada: se pregunta asi
+        r"\bcomo (estoy|estuve|me encuentro|amaneci|sali|me fue|ando|sigo)\b",
+        r"\bcomo (esta|anda|va) (mi|el) corazon\b",
+        # "la temperatura" puede ser la del clima, pero sin "afuera" o "hace" gana la salud:
+        # es lo util para el residente y evita que Gemini invente el clima
+        r"\b(mi|la|de) " + SIGNO + r"\b",
+        r"\b(que|cuanta|cuanto) " + SIGNO + r" tengo\b",
+        r"\btengo (la |el )?" + SIGNO + r"\b",
     ]),
     (GET_DATE_TIME, [
         r"\bque (dia|fecha) es\b", r"\bque hora es\b", r"\ba que (dia )?estamos\b", r"\bque dia es hoy\b",

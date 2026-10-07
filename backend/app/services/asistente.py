@@ -114,6 +114,10 @@ def _citas(c):
     return Respuesta(respuestas.citas())
 
 
+def _info_no_disponible(c):
+    return Respuesta(respuestas.info_no_disponible(c.texto))
+
+
 def _saludo(c):
     return Respuesta(respuestas.saludo(c.residente))
 
@@ -234,6 +238,7 @@ MANEJADORES = {
     I.GET_MEDICATION_SCHEDULE: _horario_medicamentos,
     I.GET_TODAY_SCHEDULE: _agenda_hoy,
     I.GET_APPOINTMENTS: _citas,
+    I.UNAVAILABLE_INFO: _info_no_disponible,
     I.MEDICATION_EXPLANATION: _explicar_medicamento,
     I.HEALTH_EXPLANATION: _explicar_salud,
     I.GENERAL_CONVERSATION: _conversacion,

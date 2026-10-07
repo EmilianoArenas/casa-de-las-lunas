@@ -74,6 +74,48 @@ class ClasificadorTest(unittest.TestCase):
             with self.subTest(pregunta=pregunta):
                 self.assertEqual(I.clasificar(pregunta, {"maria"}, otros)["intencion"], esperada)
 
+    # formas naturales de preguntar que antes se iban a Gemini sin datos
+    # (la primera es la frase real que contesto con el clima)
+    CASOS_COBERTURA = {
+        "Oye Luna, ¿cómo estuve el día de hoy?": I.GET_HEALTH_STATUS,
+        "¿Cómo estuve hoy?": I.GET_HEALTH_STATUS,
+        "¿Cómo amanecí?": I.GET_HEALTH_STATUS,
+        "¿Cómo están los signos vitales?": I.GET_HEALTH_STATUS,
+        "Signos vitales": I.GET_HEALTH_STATUS,
+        "¿Cómo están mis vitales?": I.GET_HEALTH_STATUS,
+        "¿Qué temperatura tengo?": I.GET_HEALTH_STATUS,
+        "¿Cómo está la temperatura hoy?": I.GET_HEALTH_STATUS,
+        "¿Cómo tengo la presión?": I.GET_HEALTH_STATUS,
+        "¿Qué presión tengo?": I.GET_HEALTH_STATUS,
+        "¿Me tomaron la presión?": I.GET_HEALTH_STATUS,
+        "¿Cuánto tengo de azúcar?": I.GET_HEALTH_STATUS,
+        "¿Cómo está mi oxigenación?": I.GET_HEALTH_STATUS,
+        "¿Cómo está mi corazón?": I.GET_HEALTH_STATUS,
+        "¿Ya me tomé mi medicina?": I.GET_MEDICATION_SCHEDULE,
+        "¿Ya me dieron mis pastillas?": I.GET_MEDICATION_SCHEDULE,
+        "¿Quién me va a visitar?": I.GET_APPOINTMENTS,
+        "¿Cómo está el clima?": I.UNAVAILABLE_INFO,
+        "¿Va a llover hoy?": I.UNAVAILABLE_INFO,
+        "¿Hace frío afuera?": I.UNAVAILABLE_INFO,
+        "¿Qué temperatura hace?": I.UNAVAILABLE_INFO,
+        "¿Qué voy a comer hoy?": I.UNAVAILABLE_INFO,
+        "¿Qué hay de comer hoy?": I.UNAVAILABLE_INFO,
+        "¿Cuál es el menú?": I.UNAVAILABLE_INFO,
+    }
+
+    def test_cobertura(self):
+        otros = [OTROS["res002"], OTROS["res003"]]
+        for pregunta, esperada in self.CASOS_COBERTURA.items():
+            with self.subTest(pregunta=pregunta):
+                self.assertEqual(I.clasificar(pregunta, {"maria"}, otros)["intencion"], esperada)
+
+    def test_no_confunde_sintomas_ni_comidas(self):
+        # las reglas nuevas no deben tapar emergencias, sintomas ni el horario con comidas
+        self.assertEqual(I.clasificar("Me duele el pecho")["intencion"], I.EMERGENCY)
+        self.assertEqual(I.clasificar("Tengo frío")["intencion"], I.UNKNOWN)
+        self.assertEqual(I.clasificar("¿La tomo después de comer?")["intencion"], I.GET_MEDICATION_SCHEDULE)
+        self.assertEqual(I.clasificar("Ya me di cuenta")["intencion"], I.UNKNOWN)
+
     def test_filtro_comida(self):
         self.assertEqual(I.clasificar("¿Qué me toca después de comer?")["filtro_comida"], "despues")
 
