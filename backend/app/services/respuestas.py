@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from app.services.dictado import (
@@ -155,6 +156,15 @@ def agenda_de_hoy(tomas, ahora=None):
     else:
         texto = "Por hoy ya no tienes medicinas pendientes."
     return texto + " No tengo otras actividades registradas para hoy; el personal del asilo te puede contar más."
+
+
+def info_no_disponible(texto_normalizado):
+    # Luna no tiene estos datos: mejor decirlo que inventarlos
+    if re.search(r"\b(comer|desayunar|cenar|comida|desayuno|cena|menu)\b", texto_normalizado):
+        return "No tengo el menú de hoy. Pregúntale a tu enfermero qué hay de comer."
+    if re.search(r"\bnoticias\b", texto_normalizado):
+        return "No tengo cómo saber las noticias. Pregúntale al personal o a tus compañeros."
+    return "No tengo cómo saber el clima. Puedes asomarte a la ventana o preguntarle a tu enfermero."
 
 
 def citas():
