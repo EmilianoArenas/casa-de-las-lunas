@@ -59,6 +59,8 @@ function ReportesPorVoz() {
         let vivo = true;
 
         (async () => {
+            // se deja cerrar la escucha anterior (React monta dos veces en desarrollo)
+            await pausa(400);
             while (vivo) {
                 if (ocupadoRef.current) {
                     await pausa(300);

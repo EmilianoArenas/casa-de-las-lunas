@@ -42,6 +42,21 @@ export function useReconocimientoVoz() {
 
     useEffect(() => () => cancelarRef.current?.(), []);
 
+    // el microfono es uno solo: una escucha nueva cancela la anterior
+    function tomarMicrofono(cancelar, nuevoModo) {
+        cancelarRef.current?.();
+        cancelarRef.current = cancelar;
+        setModo(nuevoModo);
+    }
+
+    // cada escucha solo limpia lo suyo: una que termina tarde (p. ej. por el doble montaje
+    // de React en desarrollo) no debe borrar la cancelacion de la escucha que ya empezo
+    function soltarMicrofono(cancelar) {
+        if (cancelarRef.current !== cancelar) return;
+        cancelarRef.current = null;
+        setModo(null);
+    }
+
     function escuchar() {
         return new Promise((resolve, reject) => {
             if (!Reconocimiento) {
@@ -54,11 +69,11 @@ export function useReconocimientoVoz() {
             let cancelado = false;
             let terminado = false;
 
+            const cancelar = () => reconocimiento.abort();
             const terminar = (valor) => {
                 if (terminado) return;
                 terminado = true;
-                cancelarRef.current = null;
-                setModo(null);
+                soltarMicrofono(cancelar);
                 resolve(valor);
             };
 
@@ -78,16 +93,14 @@ export function useReconocimientoVoz() {
                     cancelado = true;
                 } else if (ERRORES[evento.error]) {
                     terminado = true;
-                    cancelarRef.current = null;
-                    setModo(null);
+                    soltarMicrofono(cancelar);
                     reject(new Error(ERRORES[evento.error]));
                 }
             };
 
             reconocimiento.onend = () => terminar(cancelado ? null : texto);
 
-            cancelarRef.current = () => reconocimiento.abort();
-            setModo("frase");
+            tomarMicrofono(cancelar, "frase");
             reconocimiento.start();
         });
     }
@@ -106,9 +119,9 @@ export function useReconocimientoVoz() {
             let temporizador = null;
             let actual = null;
 
+            let cancelar = null;
             const terminar = (valor) => {
-                cancelarRef.current = null;
-                setModo(null);
+                soltarMicrofono(cancelar);
                 resolve(valor);
             };
 
@@ -146,8 +159,7 @@ export function useReconocimientoVoz() {
                     if (resultado) return terminar(resultado);
                     if (cancelado) return terminar(null);
                     if (fallo) {
-                        cancelarRef.current = null;
-                        setModo(null);
+                        soltarMicrofono(cancelar);
                         return reject(fallo);
                     }
                     // una sesion sin error de red no debe heredar la espera de fallas anteriores
@@ -163,7 +175,7 @@ export function useReconocimientoVoz() {
                 }
             };
 
-            cancelarRef.current = () => {
+            cancelar = () => {
                 cancelado = true;
                 if (actual) {
                     actual.abort();
@@ -172,7 +184,7 @@ export function useReconocimientoVoz() {
                     terminar(null);
                 }
             };
-            setModo("palabra_clave");
+            tomarMicrofono(cancelar, "palabra_clave");
             iniciar();
         });
     }
