@@ -5,9 +5,8 @@
 ## Correr en local
 
 Se necesitan las credenciales en `backend/credentials/` (no están en el repositorio):
-- `firebase-service-account.json`
-- `google-tts-api-key.txt`
-- `gemini-api-key.txt`
+- `firebase-service-account.json` (también se usa para la voz de Google TTS)
+- `gemini-api-key.txt` (clave del proyecto `bd-casa-de-las-lunas`; no usar claves de otros proyectos)
 
 **Backend** (desde la raíz del proyecto):
 ```powershell
@@ -42,7 +41,8 @@ cd ~/asilo && git pull
 
 # backend
 gcloud run deploy asilo-backend --source . --region us-central1 \
-  --memory 512Mi --min-instances 0 --update-env-vars GOOGLE_CLOUD_PROJECT=bd-casa-de-las-lunas
+  --memory 512Mi --min-instances 1 --update-env-vars GOOGLE_CLOUD_PROJECT=bd-casa-de-las-lunas \
+  --update-secrets GEMINI_API_KEY=gemini-api-key:latest
 
 # frontend
 cd frontend && npm ci && npm run build && cd .. && firebase deploy --only hosting

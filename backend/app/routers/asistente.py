@@ -1,15 +1,13 @@
 import base64
-
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 import firebase_admin.auth as firebase_auth
-
 from app.firebase.connection import db
 from app.services import asistente, cuota_gemini, metricas, sesiones
 from app.services.bitacora import log, error
 from app.services.respuestas import FRASES_LUNA, NO_ENTENDI
-from app.services.voz import obtener_genero, sintetizar
+from app.services.voz import obtener_genero, preparar_dictado, separar_frases, sintetizar
 
 router = APIRouter()
 security = HTTPBearer()
@@ -35,12 +33,17 @@ def preguntar(pregunta: Pregunta):
     try:
         resultado = asistente.responder(pregunta.sesion_id, pregunta.texto)
     except Exception as e:
-        # nunca se muestra un error tecnico al residente
         error("ASSISTANT", f"error al responder: {e!r}")
         resultado = {"texto": NO_ENTENDI, "intencion": None, "origen": "respaldo",
                      "alerta": False, "terminar": False, "sesion_activa": True}
 
-    resultado["audio"] = _audio(resultado["texto"])
+    # se contesta sin esperar la voz: las frases se sintetizan en segundo plano
+    # y el frontend reproduce la primera en cuanto esta lista
+    try:
+        resultado["dictado"] = preparar_dictado(separar_frases(resultado["texto"]))
+    except Exception as e:
+        error("TTS", f"no se pudo preparar el dictado: {e!r}")
+        resultado["dictado"] = None
     return resultado
 
 
@@ -55,7 +58,6 @@ def terminar_sesion(sesion_id: str):
 
 @router.get("/asistente/audio/{clave}")
 def audio_frase_luna(clave: str):
-    # solo frases fijas de Luna: no se sintetiza texto libre desde la URL
     texto = FRASES_LUNA.get(clave.replace("-", "_"))
     if texto is None:
         raise HTTPException(status_code=404, detail="Frase no encontrada")
