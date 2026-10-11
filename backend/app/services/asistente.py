@@ -1,16 +1,19 @@
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from app.services import gemini, intenciones as I, medicacion, metricas, respuestas, sesiones
 from app.services.bitacora import log, error
-from app.services.dictado import construir_texto
+from app.services.consultas import en_paralelo
+from app.services.dictado import construir_texto, fecha_hablada
 from app.services.estado_dia import obtener_estado_del_dia
-from app.services.identidad import nombres_de_residentes
+from app.services.identidad import nombre_completo, nombres_de_residentes
 from app.services.intenciones import clasificar
-from app.services.portada import calcular_proxima_medicacion, obtener_residente_publico, palabras_normalizadas
+from app.services.portada import calcular_proxima_medicacion, obtener_residente_publico
 
 MAX_CARACTERES_PREGUNTA = 300
 MIN_PALABRAS_PARA_GEMINI = 2
+MAX_CARACTERES_ULTIMA_RESPUESTA = 1500
 LOCAL, SEGURIDAD, RESPALDO = "local", "seguridad", "respaldo"
 
 
@@ -43,6 +46,7 @@ class Respuesta:
     llamo_gemini: bool = False
     error_gemini: str | None = None
     medicamento: dict | None = None
+    seguir_escuchando: bool = True
 
 
 def _nombre(c):
@@ -51,8 +55,10 @@ def _nombre(c):
 
 def _resumen(c):
     # el mismo dictado de la portada ("léeme mi información")
-    medicacion_proxima = calcular_proxima_medicacion(c.resident_id)
-    estado = obtener_estado_del_dia(c.resident_id)
+    medicacion_proxima, estado = en_paralelo(
+        lambda: calcular_proxima_medicacion(c.resident_id),
+        lambda: obtener_estado_del_dia(c.resident_id),
+    )
     return Respuesta(construir_texto(c.residente, medicacion_proxima, estado))
 
 
@@ -146,6 +152,28 @@ def _cambio_de_residente(c):
     return Respuesta(respuestas.CAMBIO_DE_RESIDENTE, origen=SEGURIDAD, terminar=True)
 
 
+def _dosis_olvidada(c):
+    log("SAFETY", f"posible toma olvidada del residente {c.resident_id}")
+    return Respuesta(respuestas.DOSIS_OLVIDADA, origen=SEGURIDAD)
+
+
+def _peticion_al_personal(c):
+    return Respuesta(respuestas.PETICION_AL_PERSONAL, origen=SEGURIDAD)
+
+
+def _repetir(c):
+    return Respuesta(c.contexto.get("ultima_respuesta") or respuestas.NADA_QUE_REPETIR)
+
+
+def _nada_mas(c):
+    # la sesion sigue abierta, pero Luna deja de escuchar hasta el siguiente "Oye, Luna"
+    return Respuesta(respuestas.NADA_MAS, seguir_escuchando=False)
+
+
+def _dime(c):
+    return Respuesta(respuestas.DIME)
+
+
 def _consejo_medico(c):
     return Respuesta(respuestas.CONSEJO_MEDICO, origen=SEGURIDAD)
 
@@ -210,12 +238,12 @@ def _conversacion(c):
             turnos += [("user", turno["pregunta"]), ("model", turno["respuesta"])]
     turnos.append(("user", c.pregunta))
 
+    # Gemini no sabe la fecha: sin esto inventa el dia o el año
+    contexto = f"Hoy es {fecha_hablada(datetime.now())}."
     gustos = c.residente.get("gustos")
-    resultado = gemini.generar(
-        turnos,
-        c.resident_id,
-        contexto_extra=f"A la persona le gusta: {gustos}." if gustos else "",
-    )
+    if gustos:
+        contexto += f" A la persona le gusta: {gustos}."
+    resultado = gemini.generar(turnos, c.resident_id, contexto_extra=contexto)
     return _con_gemini(resultado)
 
 
@@ -239,6 +267,11 @@ MANEJADORES = {
     I.GET_TODAY_SCHEDULE: _agenda_hoy,
     I.GET_APPOINTMENTS: _citas,
     I.UNAVAILABLE_INFO: _info_no_disponible,
+    I.MISSED_DOSE: _dosis_olvidada,
+    I.STAFF_REQUEST: _peticion_al_personal,
+    I.REPEAT: _repetir,
+    I.NOTHING_ELSE: _nada_mas,
+    I.ACKNOWLEDGE: _dime,
     I.MEDICATION_EXPLANATION: _explicar_medicamento,
     I.HEALTH_EXPLANATION: _explicar_salud,
     I.GENERAL_CONVERSATION: _conversacion,
@@ -246,14 +279,22 @@ MANEJADORES = {
 }
 
 
-def _clasificar(pregunta, resident_id, residente, contexto):
-    otros = [nombre for rid, nombre in nombres_de_residentes().items() if rid != resident_id]
-    clasificacion = clasificar(pregunta, palabras_normalizadas(residente.get("nombre")), otros)
+def _clasificar(pregunta, resident_id, residente):
+    otros = [nombres for rid, nombres in nombres_de_residentes().items() if rid != resident_id]
+    return clasificar(pregunta, nombre_completo(residente),
+                      [pila for pila, _ in otros], [completo for _, completo in otros])
 
-    if (clasificacion["intencion"] == I.UNKNOWN and contexto.get("ultimo_medicamento")
-            and re.search(r"\b(a que hora|cuando)\b", clasificacion["texto_normalizado"])):
-        clasificacion["intencion"] = I.GET_MEDICATION_SCHEDULE
-    return clasificacion
+
+def _por_medicamento_mencionado(consulta):
+    """'¿Que es el losartan?' no lleva la palabra medicina: se reconoce por el nombre
+    del medicamento del residente, o por el ultimo del que se hablo."""
+    texto = consulta.texto
+    pregunta_hora = re.search(r"\b(a que hora|cuando|toca)\b", texto)
+    if medicacion.mencionados(consulta.medicamentos(), texto):
+        return I.GET_MEDICATION_SCHEDULE if pregunta_hora else I.MEDICATION_EXPLANATION
+    if pregunta_hora and consulta.contexto.get("ultimo_medicamento"):
+        return I.GET_MEDICATION_SCHEDULE
+    return None
 
 
 def responder(session_id, pregunta):
@@ -274,11 +315,13 @@ def responder(session_id, pregunta):
     log("VOICE", "transcription received", sensible=pregunta)
     log("SESSION", f"resident: {resident_id}")
 
-    clasificacion = _clasificar(pregunta, resident_id, residente, contexto)
+    clasificacion = _clasificar(pregunta, resident_id, residente)
+    consulta = Consulta(resident_id, residente, pregunta, clasificacion, contexto)
+    if clasificacion["intencion"] in (I.UNKNOWN, I.GENERAL_CONVERSATION):
+        clasificacion["intencion"] = _por_medicamento_mencionado(consulta) or clasificacion["intencion"]
     intencion = clasificacion["intencion"]
     log("INTENT", intencion)
 
-    consulta = Consulta(resident_id, residente, pregunta, clasificacion, contexto)
     respuesta = MANEJADORES[intencion](consulta)
     log("DATA" if not respuesta.llamo_gemini else "GEMINI",
         f"respuesta {respuesta.origen}", sensible=respuesta.texto)
@@ -286,6 +329,8 @@ def responder(session_id, pregunta):
     if respuesta.medicamento:
         contexto["ultimo_medicamento"] = {"id": respuesta.medicamento["id"], "nombre": respuesta.medicamento["nombre"]}
     contexto["ultima_intencion"] = intencion
+    if intencion != I.REPEAT:
+        contexto["ultima_respuesta"] = respuesta.texto[:MAX_CARACTERES_ULTIMA_RESPUESTA]
     if intencion in (I.GENERAL_CONVERSATION, I.UNKNOWN) and respuesta.origen in ("gemini", "cache"):
         sesiones.agregar_turno(contexto, pregunta, respuesta.texto, intencion)
 
@@ -304,4 +349,5 @@ def responder(session_id, pregunta):
         "alerta": respuesta.alerta,
         "terminar": respuesta.terminar,
         "sesion_activa": not respuesta.terminar,
+        "seguir_escuchando": respuesta.seguir_escuchando and not respuesta.terminar,
     }

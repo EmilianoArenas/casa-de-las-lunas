@@ -12,6 +12,9 @@ PALABRAS_IGNORADAS = {
     "hola", "soy", "yo", "me", "llamo", "mi", "nombre", "es", "el", "la",
     "buenos", "buenas", "dias", "tardes", "noches",
     "senor", "senora", "senorita", "don", "dona",
+    # muletillas que el reconocimiento de voz deja en la frase ("pues soy Maria, mucho gusto")
+    "pues", "este", "eh", "ah", "mmm", "bueno", "ok", "oye", "luna", "aqui", "habla",
+    "mucho", "gusto", "gracias", "por", "favor", "que", "tal", "como", "estas",
 }
 
 
@@ -77,6 +80,10 @@ def buscar_residentes_por_nombre(texto):
 
 
 def obtener_residente_publico(residente_id):
+    # el asistente lo pide en cada pregunta: primero el cache, luego Firestore
+    for _, publico in _residentes():
+        if publico["id"] == residente_id:
+            return dict(publico)
     residente = db.collection("residentes").document(residente_id).get()
     if not residente.exists:
         return None

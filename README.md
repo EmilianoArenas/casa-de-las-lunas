@@ -78,8 +78,13 @@ Flujo: micrófono del navegador → `POST /asistente/preguntar` → clasificador
 datos locales (Firestore) **o** Gemini → Google TTS → audio.
 
 - La mayoría de las preguntas (nombre, edad, medicamentos, horarios, salud, agenda, citas, fecha)
-  se resuelven **sin Gemini**. Emergencias, síntomas, consejos médicos y preguntas sobre otra
+  se resuelven **sin Gemini**. Emergencias, síntomas, consejos médicos, tomas olvidadas,
+  peticiones al personal ("llama a la enfermera", "quiero ir al baño") y preguntas sobre otra
   persona tienen respuestas fijas y nunca pasan por Gemini.
+- Respuestas cortas: "no, nada" hace que Luna deje de escuchar (sin cerrar la sesión);
+  "¿mande?" o "repíteme" repite la última respuesta.
+- El micrófono no corta la frase en la primera pausa: espera ~1–2 s de silencio, y después de
+  "Oye, Luna" sigue escuchando aunque la pregunta llegue tras una pausa.
 - Gemini solo se usa para explicar un medicamento (recibe únicamente nombre y dosis),
   explicar el estado de salud del día (solo la categoría) y conversación general.
 - La sesión (`sesiones_asistente` en Firestore) queda atada a un `resident_id` al identificar

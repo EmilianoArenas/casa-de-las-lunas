@@ -29,6 +29,17 @@ PIDE_FECHA_NACIMIENTO = (
 )
 SIGUE_AMBIGUO = "Todavía no sé quién eres. Por favor pide ayuda a tu enfermero."
 CAMBIO_DE_RESIDENTE = "Parece que ahora me habla otra persona. Voy a cerrar la información anterior para cuidarla."
+DOSIS_OLVIDADA = (
+    "Avísale a tu enfermero para que revise tu medicina. "
+    "No tomes ninguna dosis extra por tu cuenta."
+)
+PETICION_AL_PERSONAL = (
+    "Yo no puedo llamar a nadie ni traerte cosas. Pídeselo a tu enfermero o a alguien del personal. "
+    "Si es urgente, pide ayuda en voz alta."
+)
+NADA_MAS = "Está bien. Cuando me necesites, solo di: Oye, Luna."
+DIME = "Claro, dime qué necesitas."
+NADA_QUE_REPETIR = "Todavía no te he dicho nada. ¿En qué puedo ayudarte?"
 
 FRASES_LUNA = {
     "pregunta_inicial": PREGUNTA_INICIAL,
@@ -44,7 +55,8 @@ FRASES_LUNA = {
 
 FRASES_FIJAS_ASISTENTE = [
     EMERGENCIA, SINTOMA, CONSEJO_MEDICO, GEMINI_NO_DISPONIBLE, NO_ENTENDI,
-    SESION_EXPIRADA, CAMBIO_DE_RESIDENTE, *FRASES_LUNA.values(),
+    SESION_EXPIRADA, CAMBIO_DE_RESIDENTE, DOSIS_OLVIDADA, PETICION_AL_PERSONAL, NADA_MAS, DIME,
+    *FRASES_LUNA.values(),
 ]
 
 
@@ -160,9 +172,12 @@ def agenda_de_hoy(tomas, ahora=None):
 
 def info_no_disponible(texto_normalizado):
     # Luna no tiene estos datos: mejor decirlo que inventarlos
-    if re.search(r"\b(comer|desayunar|cenar|comida|desayuno|cena|menu)\b", texto_normalizado):
+    comida = re.search(r"\b(comer|desayun\w*|cenar|comida|cena|menu|almuerzo|almorzar|comemos|cenamos)\b", texto_normalizado)
+    if comida and re.search(r"\b(toca|hora)\b", texto_normalizado):
+        return "No tengo los horarios de las comidas. Pregúntale a tu enfermero."
+    if comida:
         return "No tengo el menú de hoy. Pregúntale a tu enfermero qué hay de comer."
-    if re.search(r"\bnoticias\b", texto_normalizado):
+    if re.search(r"\b(noticias|gano)\b", texto_normalizado):
         return "No tengo cómo saber las noticias. Pregúntale al personal o a tus compañeros."
     return "No tengo cómo saber el clima. Puedes asomarte a la ventana o preguntarle a tu enfermero."
 

@@ -13,6 +13,9 @@ from app.services.respuestas import CONSEJO_MEDICO, EMERGENCIA, GEMINI_NO_DISPON
 MARIA = {"id": "res001", "nombre": "María", "apellidos": "López", "fecha_nacimiento": "1943-05-10",
          "gustos": "le gusta la jardinería"}
 OTROS = {"res001": {"maria"}, "res002": {"carlos"}, "res003": {"dolores"}}
+# lo que devuelve identidad.nombres_de_residentes: (nombre de pila, nombre completo)
+NOMBRES = {"res001": ({"maria"}, {"maria", "lopez"}), "res002": ({"carlos"}, {"carlos", "lopez"}),
+           "res003": ({"dolores"}, {"dolores", "ruiz"}), "res004": ({"maria"}, {"maria", "perez"})}
 
 
 def _medicamento(id_, nombre, dosis, horas_desde_ahora, indicaciones=""):
@@ -112,12 +115,78 @@ class ClasificadorTest(unittest.TestCase):
     def test_no_confunde_sintomas_ni_comidas(self):
         # las reglas nuevas no deben tapar emergencias, sintomas ni el horario con comidas
         self.assertEqual(I.clasificar("Me duele el pecho")["intencion"], I.EMERGENCY)
-        self.assertEqual(I.clasificar("Tengo frío")["intencion"], I.UNKNOWN)
+        # "tengo frio" no es el clima: Luna no puede traer una cobija, se lo pide al personal
+        self.assertEqual(I.clasificar("Tengo frío")["intencion"], I.STAFF_REQUEST)
         self.assertEqual(I.clasificar("¿La tomo después de comer?")["intencion"], I.GET_MEDICATION_SCHEDULE)
         self.assertEqual(I.clasificar("Ya me di cuenta")["intencion"], I.UNKNOWN)
 
     def test_filtro_comida(self):
         self.assertEqual(I.clasificar("¿Qué me toca después de comer?")["filtro_comida"], "despues")
+
+    # frases del uso real que se interpretaban mal (retroalimentacion del tester)
+    CASOS_INTERPRETACION = {
+        # nunca deben llegar a Gemini: podria sugerir tomar la medicina tarde o doble
+        "Se me olvidó tomar mi pastilla": I.MISSED_DOSE,
+        "No me han dado mi medicina": I.MISSED_DOSE,
+        "No me tomé la pastilla de la mañana": I.MISSED_DOSE,
+        "Se me olvidó tomarla": I.MISSED_DOSE,
+        # Luna no puede llamar a nadie
+        "Llama a la enfermera": I.STAFF_REQUEST,
+        "Quiero ir al baño": I.STAFF_REQUEST,
+        "Tengo hambre": I.STAFF_REQUEST,
+        "Quiero hablar con mi hija": I.STAFF_REQUEST,
+        "Necesito ayuda con mi medicina": I.STAFF_REQUEST,
+        # respuestas cortas a "¿necesitas algo más?"
+        "No": I.NOTHING_ELSE,
+        "No, nada": I.NOTHING_ELSE,
+        "Nada, gracias": I.NOTHING_ELSE,
+        "Sí": I.ACKNOWLEDGE,
+        "Mande": I.REPEAT,
+        "¿Qué dijiste?": I.REPEAT,
+        "Repíteme por favor": I.REPEAT,
+        "No te entendí": I.REPEAT,
+        # fecha que Gemini inventaba
+        "¿Qué horas son?": I.GET_DATE_TIME,
+        "¿En qué mes estamos?": I.GET_DATE_TIME,
+        "¿A cuántos estamos hoy?": I.GET_DATE_TIME,
+        # mal clasificadas
+        "¿Qué hace la doctora?": I.UNKNOWN,
+        "¿Qué hace esa pastilla?": I.MEDICATION_EXPLANATION,
+        "¿Y qué hace?": I.MEDICATION_EXPLANATION,
+        "Mi hija viene a verme": I.GET_APPOINTMENTS,
+        "¿Viene mi hija hoy?": I.GET_APPOINTMENTS,
+        "¿Mi hija tiene cita?": I.OTHER_RESIDENT,
+        "Me caigo de sueño": I.UNKNOWN,
+        "Me caí en el baño": I.EMERGENCY,
+        "Necesito ayuda": I.EMERGENCY,
+        "¿Cuál es la pastilla de la presión?": I.GET_MEDICATIONS,
+        "¿Cuál es mi medicina de la noche?": I.GET_MEDICATIONS,
+        "¿Tomo alguna medicina?": I.GET_MEDICATIONS,
+        "¿Cómo se llama mi medicina?": I.GET_MEDICATIONS,
+        "Me corté": I.SYMPTOM_REPORT,
+        "Me siento muy cansada": I.SYMPTOM_REPORT,
+        "¿Ya me toca comer?": I.UNAVAILABLE_INFO,
+        "¿A qué hora es la comida?": I.UNAVAILABLE_INFO,
+        "¿A qué hora tomo la pastilla de la comida?": I.GET_MEDICATION_SCHEDULE,
+        "¿Dónde está Carlos?": I.OTHER_RESIDENT,
+        "¿Qué tal está Dolores?": I.OTHER_RESIDENT,
+    }
+
+    def test_interpretacion(self):
+        otros = [OTROS["res002"], OTROS["res003"]]
+        for pregunta, esperada in self.CASOS_INTERPRETACION.items():
+            with self.subTest(pregunta=pregunta):
+                self.assertEqual(I.clasificar(pregunta, {"maria", "lopez"}, otros)["intencion"], esperada)
+
+    def test_presentacion_con_apellido_y_tratamiento(self):
+        propio = {"maria", "lopez"}
+        pila = [{"carlos"}, {"maria"}]
+        completos = [{"carlos", "lopez"}, {"maria", "perez"}]
+        for frase, esperada in (("Soy María López", I.GREETING), ("Soy la señora María", I.GREETING),
+                                ("Soy Carlos López", I.CHANGE_RESIDENT), ("Soy María Pérez", I.CHANGE_RESIDENT),
+                                ("Soy diabética", I.UNKNOWN)):
+            with self.subTest(frase=frase):
+                self.assertEqual(I.clasificar(frase, propio, pila, completos)["intencion"], esperada)
 
 
 class IdentidadTest(unittest.TestCase):
@@ -133,6 +202,18 @@ class IdentidadTest(unittest.TestCase):
             estado, residente = identidad.resolver_residente("María", "10 de mayo de 1943")
             self.assertEqual((estado, residente["id"]), (identidad.ENCONTRADO, "res001"))
             self.assertEqual(identidad.resolver_residente("María", "3 de julio")[0], identidad.NO_ENCONTRADO)
+
+
+class BusquedaPorNombreTest(unittest.TestCase):
+    def test_muletillas_no_impiden_encontrar_al_residente(self):
+        from app.services import portada
+        lista = [({"maria", "lopez"}, dict(MARIA)), ({"carlos", "ruiz"}, {**MARIA, "id": "res002", "nombre": "Carlos"})]
+        with patch.object(portada, "_residentes", return_value=lista):
+            for frase in ("Pues soy María", "Este... soy la señora María López, mucho gusto", "Oye Luna, soy María"):
+                with self.subTest(frase=frase):
+                    self.assertEqual([r["id"] for r in portada.buscar_residentes_por_nombre(frase)], ["res001"])
+            # una palabra desconocida sigue sin identificar a nadie: no se adivina quien es
+            self.assertEqual(portada.buscar_residentes_por_nombre("Soy María Fernanda"), [])
 
 
 class AsistenteTest(unittest.TestCase):
@@ -163,7 +244,7 @@ class AsistenteTest(unittest.TestCase):
             patch.object(asistente.sesiones, "guardar_contexto", side_effect=guardar_contexto),
             patch.object(asistente.sesiones, "cerrar_sesion"),
             patch.object(asistente, "obtener_residente_publico", return_value=dict(MARIA)),
-            patch.object(asistente, "nombres_de_residentes", return_value=OTROS),
+            patch.object(asistente, "nombres_de_residentes", return_value=NOMBRES),
             patch.object(asistente, "obtener_estado_del_dia", return_value="normal"),
             patch.object(asistente.medicacion, "medicamentos_activos", return_value=MEDICAMENTOS),
             patch.object(asistente.metricas, "registrar"),
@@ -285,6 +366,41 @@ class AsistenteTest(unittest.TestCase):
         r = self.preguntar("¿Cuántos años tengo?")
         self.assertFalse(r["sesion_activa"])
         self.assertEqual(r["texto"], SESION_EXPIRADA)
+
+    def test_nombre_del_medicamento_sin_decir_medicina(self):
+        r = self.preguntar("¿Qué es el losartán?")
+        self.assertEqual(r["intencion"], I.MEDICATION_EXPLANATION)
+        self.assertIn("Losartán 50 mg", str(self.llamadas_api[-1]))
+        r = self.preguntar("¿Cuándo me toca el paracetamol?")
+        self.assertEqual(r["intencion"], I.GET_MEDICATION_SCHEDULE)
+        self.assertIn("Paracetamol", r["texto"])
+
+    def test_dosis_olvidada_no_usa_gemini(self):
+        r = self.preguntar("Se me olvidó tomar mi pastilla")
+        self.assertIn("No tomes ninguna dosis extra", r["texto"])
+        self.assertEqual(self.llamadas_api, [])
+
+    def test_repetir_la_ultima_respuesta(self):
+        primera = self.preguntar("¿Cuántos años tengo?")["texto"]
+        self.assertEqual(self.preguntar("¿Mande?")["texto"], primera)
+        self.assertEqual(self.preguntar("Otra vez")["texto"], primera)
+
+    def test_nada_mas_deja_de_escuchar_sin_cerrar_la_sesion(self):
+        r = self.preguntar("No, nada")
+        self.assertFalse(r["seguir_escuchando"])
+        self.assertTrue(r["sesion_activa"])
+        asistente.sesiones.cerrar_sesion.assert_not_called()
+        self.assertTrue(self.preguntar("¿Cuántos años tengo?")["seguir_escuchando"])
+
+    def test_gemini_conoce_la_fecha(self):
+        self.preguntar("Cuéntame un chiste.")
+        self.assertIn("Hoy es", self.llamadas_api[-1][0])
+
+    def test_presentarse_con_apellido_no_cierra_la_sesion(self):
+        r = self.preguntar("Soy María López")
+        self.assertEqual(r["intencion"], I.GREETING)
+        self.assertTrue(r["sesion_activa"])
+        self.assertEqual(self.preguntar("Soy María Pérez")["intencion"], I.CHANGE_RESIDENT)
 
     def test_memoria_corta_no_guarda_datos_medicos(self):
         self.preguntar("¿Qué medicamentos tomo?")
