@@ -3,7 +3,7 @@ import { Icono } from "../components/ui";
 import { quitarPalabraClave, useReconocimientoVoz } from "../hooks/useReconocimientoVoz";
 import logo from "../assets/logo.png";
 import { API } from "../config";
-import { hablarConNavegador } from "../servicios/vozLuna";
+import { hablarConNavegador, recorrerDictado } from "../servicios/vozLuna";
 
 
 const MENSAJES_ESTADO = {
@@ -436,10 +436,13 @@ function InicioResidente({ irALogin }) {
     }
 
     // el backend sintetiza las frases en segundo plano: la primera suena sin esperar a las demas
-    async function decirDictado({ id, frases }, estadoAlHablar = "hablando", sigue = () => true) {
-        for (let i = 0; i < frases.length && vivoRef.current && sigue(); i++) {
-            await decir(`${API}/voz/dictado/${id}/${i}`, frases[i], estadoAlHablar);
-        }
+    // y la siguiente se descarga mientras suena la actual
+    function decirDictado(dictado, estadoAlHablar = "hablando", sigue = () => true) {
+        return recorrerDictado(
+            dictado,
+            (url, frase) => decir(url, frase, estadoAlHablar),
+            () => vivoRef.current && sigue()
+        );
     }
 
     async function escucharFrase() {
@@ -558,6 +561,8 @@ function InicioResidente({ irALogin }) {
                 volverAPortada();
                 return;
             }
+            // "no, nada": la sesion sigue abierta, pero Luna espera al siguiente "Oye, Luna"
+            if (datos.seguir_escuchando === false) return;
             pregunta = await escucharFrase();
         }
     }

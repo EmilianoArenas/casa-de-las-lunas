@@ -24,6 +24,32 @@ export function hablarConNavegador(texto, alTerminar) {
     window.speechSynthesis.speak(locucion);
 }
 
+// descarga el audio de una frase del dictado mientras suena la anterior, para que no haya
+// silencio entre frases. Devuelve una URL local, o null si fallo (se usa la voz del navegador)
+export function precargarFrase(dictadoId, indice) {
+    return fetch(`${API}/voz/dictado/${dictadoId}/${indice}`)
+        .then((respuesta) => (respuesta.ok ? respuesta.blob() : Promise.reject(new Error(`HTTP ${respuesta.status}`))))
+        .then((audio) => URL.createObjectURL(audio))
+        .catch(() => null);
+}
+
+// recorre las frases de un dictado con la siguiente ya descargandose; `decir(url, texto)` la reproduce
+export async function recorrerDictado({ id, frases }, decir, sigue = () => true) {
+    let siguiente = frases.length ? precargarFrase(id, 0) : null;
+    for (let i = 0; i < frases.length; i++) {
+        const url = await siguiente;
+        siguiente = i + 1 < frases.length ? precargarFrase(id, i + 1) : null;
+        try {
+            if (sigue()) await decir(url, frases[i]);
+        } finally {
+            if (url) URL.revokeObjectURL(url);
+        }
+        if (!sigue()) break;
+    }
+    // si se interrumpio, la frase que ya se estaba descargando tambien se libera
+    siguiente?.then((url) => url && URL.revokeObjectURL(url));
+}
+
 function decirFrase(audio, url, texto) {
     return new Promise((resolve) => {
         let terminado = false;
@@ -37,6 +63,7 @@ function decirFrase(audio, url, texto) {
             audio.onended = audio.onerror = null;
             hablarConNavegador(texto, fin);
         };
+        if (!url) return usarNavegador();
         audio.onended = fin;
         audio.onerror = usarNavegador;
         audio.src = url;
@@ -52,7 +79,5 @@ export async function reproducirDictado(dictado, texto) {
         return;
     }
     const audio = new Audio();
-    for (let i = 0; i < dictado.frases.length; i++) {
-        await decirFrase(audio, `${API}/voz/dictado/${dictado.id}/${i}`, dictado.frases[i]);
-    }
+    await recorrerDictado(dictado, (url, frase) => decirFrase(audio, url, frase));
 }

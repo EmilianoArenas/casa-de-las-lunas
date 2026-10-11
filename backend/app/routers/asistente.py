@@ -35,7 +35,7 @@ def preguntar(pregunta: Pregunta):
     except Exception as e:
         error("ASSISTANT", f"error al responder: {e!r}")
         resultado = {"texto": NO_ENTENDI, "intencion": None, "origen": "respaldo",
-                     "alerta": False, "terminar": False, "sesion_activa": True}
+                     "alerta": False, "terminar": False, "sesion_activa": True, "seguir_escuchando": True}
 
     # se contesta sin esperar la voz: las frases se sintetizan en segundo plano
     # y el frontend reproduce la primera en cuanto esta lista

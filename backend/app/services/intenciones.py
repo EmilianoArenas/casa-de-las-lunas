@@ -22,6 +22,11 @@ GET_TODAY_SCHEDULE = "GET_TODAY_SCHEDULE"
 GET_APPOINTMENTS = "GET_APPOINTMENTS"
 MEDICATION_EXPLANATION = "MEDICATION_EXPLANATION"
 UNAVAILABLE_INFO = "UNAVAILABLE_INFO"
+STAFF_REQUEST = "STAFF_REQUEST"
+MISSED_DOSE = "MISSED_DOSE"
+REPEAT = "REPEAT"
+NOTHING_ELSE = "NOTHING_ELSE"
+ACKNOWLEDGE = "ACKNOWLEDGE"
 GENERAL_CONVERSATION = "GENERAL_CONVERSATION"
 UNKNOWN = "UNKNOWN"
 
@@ -41,9 +46,10 @@ REGLAS = [
         r"\b(dolor|duele\w*|aprieta|oprime|presion)\b.*\bpecho\b",
         r"\bpecho\b.*\b(dolor|duele\w*|aprieta|oprime)\b",
         r"\bno puedo respirar\b", r"\bme falta (el )?aire\b", r"\bahog\w*\b",
-        r"\bdesmay\w*\b", r"\bme (cai|caigo|voy a caer|estoy cayendo)\b",
+        r"\bdesmay\w*\b", r"\bme (cai|caigo|voy a caer|estoy cayendo)\b(?! de sueno)",
         r"\b(auxilio|socorro|emergencia|ambulancia|infarto|convulsi\w*)\b",
-        r"\bnecesito ayuda\b", r"\bayud(a|en)me\b$",
+        # "necesito ayuda con mi medicina" es una peticion al personal, no una emergencia
+        r"\bnecesito ayuda\b(?! con\b)", r"\bayud(a|en)me\b$",
         r"\bno puedo (moverme|mover|hablar|ver|levantarme)\b",
         r"\bno siento (el|la|mi|los|las) (brazo|pierna|cara|mano)s?\b",
         r"\bme duele (muy |demasiado )?mucho\b", r"\bdolor (muy )?(fuerte|horrible|insoportable)\b",
@@ -54,6 +60,8 @@ REGLAS = [
         r"\bme duele\w*\b", r"\btengo (un )?(dolor|dolores|molestia\w*)\b",
         r"\bme siento (muy )?(mal|debil|rar[oa]|enferm[oa])\b", r"\bno me siento bien\b",
         r"\bmare\w*\b", r"\bnausea\w*\b", r"\bvomit\w*\b", r"\btengo fiebre\b", r"\bme arde\b",
+        r"\bme (corte|queme|golpee|pegue|lastime|torci)\b", r"\bescalofrios?\b",
+        r"\b(me siento|estoy) (muy )?(cansad[oa]|agotad[oa]|sin fuerzas?)\b",
     ]),
     (MEDICAL_ADVICE, [
         r"\b(puedo|debo|deberia|tengo que|me conviene|es bueno)\b.*\b(dejar|suspender|quitar\w*|cambiar|aumentar|bajar|subir|reducir|duplicar|doblar|saltar\w*|omitir)\b",
@@ -65,6 +73,12 @@ REGLAS = [
         r"\b(es malo|hace dano|es peligroso)\b.*" + MEDICINA,
         r"\b(que enfermedad tengo|diagnostic\w*|me voy a curar|es grave lo que tengo)\b",
     ]),
+    # una toma olvidada nunca debe llegar a Gemini: podria sugerir tomarla tarde o doble
+    (MISSED_DOSE, [
+        r"\b(olvid\w*|no me (tome|he tomado)|no (he )?tomado|no me (han dado|dieron|han traido|trajeron))\b.*" + MEDICINA,
+        r"\b(olvid\w*|no me (tome|he tomado)|no he tomado) (mi |la |el |mis |las |los )?(tomarl[ao]s?|toma)\b",
+        r"\bno me (la|las|lo|los) (han dado|dieron|tome|he tomado)\b",
+    ]),
     (GET_SUMMARY, [
         r"\b(lee|leeme|dime|repite|repiteme|cuentame)\b.*\b(informacion|datos|resumen)\b",
         r"\bmi (informacion|resumen)\b",
@@ -75,9 +89,19 @@ REGLAS = [
     (MEDICATION_EXPLANATION, [
         r"\bpara que (sirve|sirven|es|son|funciona)\b",
         r"\bpara que (me )?(lo |la |los |las )?(tomo|dan|dieron|recetaron)\b",
-        r"\bque (hace|efecto tiene|efectos tiene)\b",
+        # "¿y que hace?" o "¿que hace esa pastilla?", pero no "¿que hace la doctora?"
+        r"\bque (hace|efectos? tiene)( (eso|esa|ese|esta|este|esto))?$",
+        r"\bque (hace|efectos? tiene)\b.*" + MEDICINA,
         r"\befectos? secundarios?\b", r"\bcontraindicaciones\b",
         r"\bexplica\w*\b.*" + MEDICINA,
+    ]),
+    # Luna no puede llamar a nadie ni traer cosas: Gemini podria fingir que si
+    (STAFF_REQUEST, [
+        r"\b(llama|llamale|llamame|llamen|habla|hablale|avisa|avisale|avisen)\b (a )?(la |el |mi |mis |una |un |al |alguna |algun )?(enfermer\w*|doctor\w*|medic[oa]s?|personal|alguien|cuidador\w*|hij[oa]s?|familia\w*)",
+        r"\bquiero (hablar|ver|llamar)\b.*\b(con|a)\b", r"\bbano\b",
+        r"\btengo (mucha |mucho )?(hambre|sed|frio)\b", r"\bnecesito ayuda con\b",
+        r"\b(necesito|quiero) (agua|una cobija|cobija|mis lentes|mi baston|mi silla)\b",
+        r"\b(me (traes|traen|puedes traer|pueden traer)|traeme)\b",
     ]),
     # datos que Luna no tiene: se contesta con honestidad en vez de dejar que Gemini los invente
     # (va antes de la agenda para que "¿que hay de comer hoy?" no se lea como agenda de medicinas)
@@ -85,7 +109,9 @@ REGLAS = [
         r"\bclima\b", r"\bpronostico\b", r"\b(llov\w*|lluvia|llovizna)\b",
         r"\bhace (frio|calor|sol|viento|aire)\b", r"\bque temperatura hace\b",
         r"\b(temperatura|frio|calor)\b.*\b(afuera|fuera|calle|ambiente)\b",
-        r"\bnoticias\b", r"\bmenu\b",
+        r"\bnoticias\b", r"\bmenu\b", r"\bquien gano\b",
+        r"\b(me|nos) toca\w* (el |la )?(desayun\w*|comer|comida|cenar|cena|almorzar|almuerzo)\b",
+        r"^(?!.*" + MEDICINA + r")(?!.*\btom).*\ba que hora\b.*\b(desayun\w*|comida|comemos|cena|cenamos|almuerzo|almorzamos)\b",
         r"\b(que|cual)\b.*\b(voy a|vamos a|hay de|hay para|nos van a dar de|me van a dar de|dan de) (comer|desayunar|cenar|comida|desayuno|cena)\b",
     ]),
     (GET_TODAY_SCHEDULE, [
@@ -96,6 +122,7 @@ REGLAS = [
     (GET_APPOINTMENTS, [
         r"\bcitas?\b", r"\bconsultas?\b", r"\b(viene|vendra) (el |la |mi )?(doctor|doctora|medico|medica)\b",
         r"\bvisitas?\b", r"\bvisitar\w*\b", r"\bviene a verme\b",
+        r"\b(cuando|hoy|manana)\b.*\b(viene|vienen)\b", r"\b(viene|vienen)\b.*\b(hoy|manana|a verme)\b",
     ]),
     (GET_MEDICATION_SCHEDULE, [
         r"\bme toca\w*\b", r"\bya (me )?toca\b",
@@ -110,7 +137,8 @@ REGLAS = [
         r"\b(que|cuales|cuantas|cuantos)\b.*" + MEDICINA + r".*\b(tomo|tengo|me dan|estoy tomando)\b",
         r"\b(que|cuales)\b.*\b(tomo|estoy tomando)\b",
         r"\bmis " + MEDICINA + r"\b",
-        r"\b(que|cuales)\b.*" + MEDICINA + r"\b",
+        r"\b(que|cual|cuales)\b.*" + MEDICINA + r"\b",
+        r"\b(tomo|estoy tomando)\b.*" + MEDICINA, r"\bcomo se llama\w*\b.*" + MEDICINA,
     ]),
     (GET_AGE, [
         r"\bcuantos anos\b", r"\bmi edad\b", r"\bque edad\b",
@@ -135,6 +163,8 @@ REGLAS = [
     ]),
     (GET_DATE_TIME, [
         r"\bque (dia|fecha) es\b", r"\bque hora es\b", r"\ba que (dia )?estamos\b", r"\bque dia es hoy\b",
+        r"\bque horas son\b", r"\b(que|en que) (mes|ano|dia) (es|estamos)\b", r"\ba cuantos estamos\b",
+        r"\b(dime|sabes|cual es) la (hora|fecha)\b", r"\bla fecha de hoy\b",
     ]),
     (GENERAL_CONVERSATION, [
         r"\bchistes?\b", r"\baburrid[oa]\b", r"\bcuentame\b", r"\bplaticame\b", r"\bhablame\b",
@@ -152,13 +182,25 @@ REGLAS_CORTESIA = [
 ]
 MAX_PALABRAS_CORTESIA = 5
 
+# respuestas cortas a "¿necesitas algo mas?": sin estas reglas se contestaba "no te entendi"
+REGLAS_CORTAS = [
+    (NOTHING_ELSE, r"^(no|nada|ninguna|ninguno|ya no|asi esta bien|ya esta|nop|nel)( (no|nada|gracias|muchas|luna|por ahora|mas|necesito|ya|todo|bien|estoy))*$"),
+    (ACKNOWLEDGE, r"^(si|claro|ok|okey|bueno|va|sale|de acuerdo|perfecto|aja|esta bien)( (si|luna|claro|por favor))*$"),
+    (REPEAT, r"\b(repite\w*|repitelo|repitemelo|otra vez|de nuevo|mande|que dijiste|como dijiste|no te (entendi|escuche|oi|oigo)|no (entendi|escuche|oi)|mas (fuerte|despacio)|habla mas)\b"),
+]
+MAX_PALABRAS_CORTAS = 6
+
 PRESENTACION = r"^(?:(?:hola|buenos dias|buenas tardes|buenas noches)\s+)?(?:yo\s+)?(?:soy|me llamo|mi nombre es)\s+(.+)$"
 
+FAMILIA = r"\bmis? (espos[oa]|herman[oa]|hij[oa]|niet[oa]|sobrin[oa]|marido|mujer|familia)s?\b"
 REFERENCIA_A_OTROS = [
-    r"\bmi (companer[oa]|vecin[oa]|espos[oa]|herman[oa]|amig[oa]|hij[oa]|marido|mujer)\b",
+    r"\bmi (companer[oa]|vecin[oa]|amig[oa])\b", FAMILIA,
     r"\b(otro|otra) (residente|persona|senor|senora)\b",
     r"\b(el senor|la senora|don|dona)\b",
 ]
+# "¿donde esta Carlos?" o "¿que tal esta Luz?" no deben contestarse como saludo ni con Gemini
+PREGUNTA_POR_ALGUIEN = r"\b(como|donde) (esta|anda)\b|\bque tal (esta|anda)\b"
+TRATAMIENTOS = {"senor", "senora", "senorita", "don", "dona", "yo", "soy", "luna", "pues", "este"}
 TERCERA_PERSONA = [
     r"(?<!se )\btoma\b", r"\btiene\b", r"\ble (dan|toca)\b", r"\bsus " + MEDICINA + r"\b",
 ]
@@ -192,7 +234,27 @@ def _menciona_a_otro_residente(palabras, nombres_otros, nombre_propio):
     return any(palabra in otros for palabra in palabras)
 
 
-def clasificar(texto, nombre_propio=(), nombres_otros=()):
+def _presentacion(normalizado, nombre_propio, nombres_completos_otros):
+    presentacion = re.match(PRESENTACION, normalizado)
+    if not presentacion:
+        return None
+    nombre_dicho = set(presentacion.group(1).split()) - PALABRAS_COMUNES - TRATAMIENTOS
+    ajenas = nombre_dicho - set(nombre_propio)
+    otros = set().union(*nombres_completos_otros) if nombres_completos_otros else set()
+    # "soy Maria Lopez" es la misma persona; "soy Carlos" o "soy Maria Perez" (otra Maria) es otra
+    if ajenas & otros:
+        return CHANGE_RESIDENT
+    if nombre_dicho and not ajenas:
+        return GREETING
+    return None
+
+
+def clasificar(texto, nombre_propio=(), nombres_otros=(), nombres_completos_otros=None):
+    """nombre_propio: palabras del nombre completo del residente; nombres_otros: nombres de pila
+    de los demas (para detectar menciones); nombres_completos_otros: sus nombres completos
+    (para detectar que otra persona se presento). Si no se pasan, se usan los de pila."""
+    if nombres_completos_otros is None:
+        nombres_completos_otros = nombres_otros
     normalizado = normalizar(texto)
     palabras = normalizado.split()
     resultado = {"intencion": UNKNOWN, "texto_normalizado": normalizado, "filtro_comida": None}
@@ -206,16 +268,21 @@ def clasificar(texto, nombre_propio=(), nombres_otros=()):
         resultado["intencion"] = intencion
         return resultado
 
-    presentacion = re.match(PRESENTACION, normalizado)
+    presentacion = _presentacion(normalizado, nombre_propio, nombres_completos_otros)
     if presentacion:
-        nombre_dicho = set(presentacion.group(1).split()) - PALABRAS_COMUNES
-        otros = set().union(*nombres_otros) if nombres_otros else set()
-        if nombre_dicho & (otros - set(nombre_propio)):
-            resultado["intencion"] = CHANGE_RESIDENT
-            return resultado
-        if nombre_dicho and nombre_dicho <= set(nombre_propio):
-            resultado["intencion"] = GREETING
-            return resultado
+        resultado["intencion"] = presentacion
+        return resultado
+
+    otro_residente = _menciona_a_otro_residente(palabras, nombres_otros, nombre_propio)
+    if otro_residente and intencion in (UNKNOWN, GENERAL_CONVERSATION) and re.search(PREGUNTA_POR_ALGUIEN, normalizado):
+        resultado["intencion"] = OTHER_RESIDENT
+        return resultado
+
+    if intencion == UNKNOWN and len(palabras) <= MAX_PALABRAS_CORTAS:
+        for corta, patron in REGLAS_CORTAS:
+            if re.search(patron, normalizado):
+                resultado["intencion"] = corta
+                return resultado
 
     if len(palabras) <= MAX_PALABRAS_CORTESIA and intencion in (UNKNOWN, GENERAL_CONVERSATION, GET_HEALTH_STATUS):
         for cortesia, patron in REGLAS_CORTESIA:
@@ -223,8 +290,10 @@ def clasificar(texto, nombre_propio=(), nombres_otros=()):
                 resultado["intencion"] = cortesia
                 return resultado
 
-    otro_residente = _menciona_a_otro_residente(palabras, nombres_otros, nombre_propio)
     sobre_otros = _coincide(normalizado, REFERENCIA_A_OTROS)
+    if intencion == GET_APPOINTMENTS:
+        # "¿viene mi hija hoy?" pregunta por las visitas del propio residente
+        sobre_otros = _coincide(re.sub(FAMILIA, "", normalizado), REFERENCIA_A_OTROS)
     tercera_persona = _coincide(normalizado, TERCERA_PERSONA)
     if intencion in INTENCIONES_CON_DATOS:
         explicacion = intencion in (MEDICATION_EXPLANATION, HEALTH_EXPLANATION)

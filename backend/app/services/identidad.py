@@ -1,8 +1,6 @@
 import re
-import time
-from app.firebase.connection import db
 from app.services.dictado import MESES
-from app.services.portada import buscar_residentes_por_nombre, palabras_normalizadas
+from app.services.portada import buscar_residentes_por_nombre, palabras_normalizadas, residentes_publicos
 
 ENCONTRADO = "encontrado"
 NO_ENCONTRADO = "no_encontrado"
@@ -11,9 +9,6 @@ SIGUE_AMBIGUO = "ambiguo"
 
 MESES_NORMALIZADOS = {mes.replace("é", "e"): i + 1 for i, mes in enumerate(MESES)}
 DIAS_EN_PALABRAS = {"primero": 1, "uno": 1}
-
-NOMBRES_VIGENCIA = 300
-_nombres_cache = {"leido": 0, "por_id": {}}
 
 
 def interpretar_fecha_hablada(texto):
@@ -78,13 +73,10 @@ def resolver_residente(nombre, fecha_nacimiento=None):
     return SIGUE_AMBIGUO, None
 
 
+def nombre_completo(residente):
+    return set(palabras_normalizadas(f"{residente.get('nombre') or ''} {residente.get('apellidos') or ''}"))
+
+
 def nombres_de_residentes():
-    if time.monotonic() - _nombres_cache["leido"] > NOMBRES_VIGENCIA:
-        por_id = {}
-        for residente in db.collection("residentes").select(["nombre", "apellidos", "es_platilla"]).stream():
-            datos = residente.to_dict()
-            if datos.get("es_platilla") is True:
-                continue
-            por_id[residente.id] = set(palabras_normalizadas(datos.get("nombre")))
-        _nombres_cache.update(leido=time.monotonic(), por_id=por_id)
-    return _nombres_cache["por_id"]
+    """{resident_id: (palabras del nombre de pila, palabras del nombre completo)}, del cache de la portada."""
+    return {r["id"]: (set(palabras_normalizadas(r.get("nombre"))), nombre_completo(r)) for r in residentes_publicos()}
