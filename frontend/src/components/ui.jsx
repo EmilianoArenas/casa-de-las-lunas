@@ -1,3 +1,4 @@
+import logo from "../assets/logo.png";
 
 const ICONOS = {
     luna: <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />,
@@ -76,10 +77,12 @@ export function Pagina({ titulo, subtitulo, accion, ancho = "max-w-3xl", centrad
         >
             <div className={`mx-auto w-full ${ancho}`}>
                 <header className="mb-8 flex animate-suave items-center justify-between gap-4 text-contenedor">
-                    <div className="flex items-center gap-3">
-                        <Icono nombre="luna" className="h-7 w-7" />
-                        <p className="font-titulo text-xl tracking-wide md:text-2xl">La Casa de las Lunas</p>
-                    </div>
+                    <img
+                        src={logo}
+                        alt="La Casa de las Lunas Lindavista"
+                        draggable="false"
+                        className="h-12 w-auto select-none md:h-16"
+                    />
                     {accion && (
                         <Boton variante="fantasma" className="px-4! py-2.5!" onClick={accion.alPulsar}>
                             <Icono nombre={accion.icono ?? "flecha"} className="h-5 w-5" />
