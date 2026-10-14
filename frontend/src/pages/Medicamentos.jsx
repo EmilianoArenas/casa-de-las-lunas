@@ -6,6 +6,7 @@ import { API } from "../config";
 function Medicamentos({ residenteId, regresar }) {
 
     const [medicamentos, setMedicamentos] = useState([]);
+    const [medicamentoConfirmar, setMedicamentoConfirmar] = useState(null);
     const [mensaje, setMensaje] = useState("");
     const [cargando, setCargando] = useState(true);
 
@@ -176,14 +177,57 @@ function Medicamentos({ residenteId, regresar }) {
                                 rows="3"
                             />
 
-                            <Boton onClick={() => registrarAdministracion(medicamento)} disabled={guardando[medicamento.id]}>
-                                {guardando[medicamento.id]
-                                    ? "Guardando...": "Registrar administración"}
+                            <Boton
+                                onClick={() => setMedicamentoConfirmar(medicamento)}
+                                disabled={guardando[medicamento.id]}
+                            >
+                                Registrar administración
                             </Boton>
                         </div>
                     </Tarjeta>
                 ))}
             </div>
+
+            {medicamentoConfirmar && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+
+            <h2 className="text-xl font-bold text-gray-800">
+                Confirmar administración
+            </h2>
+
+            <p className="mt-4 text-gray-700">
+                ¿Confirmas la administración del medicamento{" "}
+                <strong>{medicamentoConfirmar.nombre}</strong>?
+            </p>
+
+            <div className="mt-6 flex justify-end gap-3">
+
+                <button
+                    type="button"
+                    onClick={() => setMedicamentoConfirmar(null)}
+                    className="rounded-xl border border-gray-300 px-5 py-2 text-gray-700 hover:bg-gray-100"
+                >
+                    No
+                </button>
+
+                <button
+                    type="button"
+                    onClick={async () => {
+                        const medicamento = medicamentoConfirmar;
+                        setMedicamentoConfirmar(null);
+                        await registrarAdministracion(medicamento);
+                    }}
+                    disabled={guardando[medicamentoConfirmar.id]}
+                    className="rounded-xl bg-blue-700 px-5 py-2 font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                    Sí, confirmar
+                </button>
+            </div>
+        </div>
+    </div>
+)}
         </Pagina>
     );
 }
