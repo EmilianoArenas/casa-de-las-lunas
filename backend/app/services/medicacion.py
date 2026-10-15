@@ -6,7 +6,9 @@ from app.services.medicamentos import obtener_medicamentos
 PALABRAS_COMIDA = ("comida", "comer", "alimento", "desayun", "cena", "ayunas")
 
 
-def _activo(medicamento, hoy):
+def esta_activo(medicamento, hoy=None):
+    # suspendido, terminado o con la fecha de termino vencida = ya no es un medicamento del residente
+    hoy = hoy or date.today()
     estado = normalizar(medicamento.get("estado"))
     if estado and not estado.startswith("activ"):
         return False
@@ -18,7 +20,7 @@ def medicamentos_activos(resident_id):
     hoy = date.today()
     activos = []
     for medicamento in obtener_medicamentos(resident_id):
-        if not medicamento.get("nombre") or not _activo(medicamento, hoy):
+        if not medicamento.get("nombre") or not esta_activo(medicamento, hoy):
             continue
         proxima = medicamento.get("proxima_toma")
         activos.append({

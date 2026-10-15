@@ -90,6 +90,15 @@ def gustos_hablado(gustos):
     return f"te gusta {gustos.strip()}"
 
 
+# la misma forma de decir cuando le toca la medicina en la bienvenida y en las respuestas de Luna
+def cuando_hablado(momento, ahora):
+    if momento.date() == ahora.date():
+        return f"a {hora_hablada(momento)}"
+    if (momento.date() - ahora.date()).days == 1:
+        return f"mañana a {hora_hablada(momento)}"
+    return f"el {fecha_hablada(momento)} a {hora_hablada(momento)}"
+
+
 def calcular_edad(fecha_nacimiento, ahora):
     nacimiento = datetime.fromisoformat(fecha_nacimiento)
     edad = ahora.year - nacimiento.year
@@ -116,10 +125,14 @@ def construir_frases(residente, medicacion, estado, ahora=None):
 
     if medicacion and medicacion.get("proxima_toma"):
         toma = datetime.fromisoformat(medicacion["proxima_toma"])
-        frases.append(
-            f"Tu próxima medicina es {medicacion['medicamento']}, "
-            f"{dosis_hablada(medicacion['dosis'])}, a {hora_hablada(toma)}."
-        )
+        medicina = medicacion["medicamento"]
+        if medicacion.get("dosis"):
+            medicina += f", {dosis_hablada(medicacion['dosis'])}"
+        if toma < ahora:
+            # igual que Luna al preguntarle: una toma atrasada no se anuncia como pendiente
+            frases.append(f"Tu toma de {medicina} estaba programada {cuando_hablado(toma, ahora)}. Avísale a tu enfermero.")
+        else:
+            frases.append(f"Tu próxima medicina es {medicina}, {cuando_hablado(toma, ahora)}.")
     else:
         frases.append(SIN_MEDICINA)
 

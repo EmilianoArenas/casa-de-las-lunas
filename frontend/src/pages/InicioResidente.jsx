@@ -215,16 +215,37 @@ function AvisoFalla({ falla }) {
 }
 
 function calcularEdad(fechaNacimiento) {
-    const nacimiento = new Date(fechaNacimiento);
+    // se leen año, mes y dia tal cual: new Date("1943-05-10") la toma como UTC y en Mexico
+    // cae el 9 de mayo, asi que la tarjeta cumplia años un dia antes que Luna (dictado.calcular_edad)
+    const [anio, mes, dia] = String(fechaNacimiento).slice(0, 10).split("-").map(Number);
     const hoy = new Date();
 
-    let edad = hoy.getFullYear() - nacimiento.getFullYear();
-    const diferenciaMes = hoy.getMonth() - nacimiento.getMonth();
+    let edad = hoy.getFullYear() - anio;
+    const diferenciaMes = hoy.getMonth() + 1 - mes;
 
-    if (diferenciaMes < 0 || (diferenciaMes === 0 && hoy.getDate() < nacimiento.getDate())) {
+    if (diferenciaMes < 0 || (diferenciaMes === 0 && hoy.getDate() < dia)) {
         edad--;
     }
     return edad;
+}
+
+function mismoDia(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+// el mismo criterio que Luna (dictado.cuando_hablado): hoy solo la hora; mañana u otro dia, dicho;
+// una toma que ya paso no se presenta como pendiente
+function describirToma(iso) {
+    const toma = new Date(iso);
+    const ahora = new Date();
+    const manana = new Date(ahora);
+    manana.setDate(ahora.getDate() + 1);
+
+    const hora = toma.toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit" });
+    let dia = null;
+    if (mismoDia(toma, manana)) dia = "Mañana";
+    else if (!mismoDia(toma, ahora)) dia = toma.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
+    return { hora, dia, atrasada: toma < ahora };
 }
 
 let portadaYaMostrada = false;
@@ -567,6 +588,11 @@ function InicioResidente({ irALogin }) {
             cambiarEstado("pensando");
             const datos = await enviarPregunta(pregunta);
             if (!vivoRef.current) return;
+            // cada respuesta trae la medicacion y el estado actuales: la pantalla dice lo mismo que Luna
+            if (datos.tarjetas && infoRef.current) {
+                infoRef.current = { ...infoRef.current, ...datos.tarjetas };
+                setInfo(infoRef.current);
+            }
 
             const estadoAlHablar = datos.alerta ? "alerta" : "hablando";
             if (datos.dictado) {
@@ -637,12 +663,27 @@ function VistaResidente({ info, indicador, falla, irALogin, alInterrumpir }) {
                         <Tarjeta titulo="Próxima medicación" icono="reloj" retraso={150}>
                             {proximaMedicacion && proximaMedicacion.proxima_toma ? (
                                 <>
-                                    <p className="font-titulo text-[clamp(1.75rem,min(18cqw,calc(var(--e)*6.5vh)),5rem)] font-bold leading-none">
-                                        {new Date(proximaMedicacion.proxima_toma).toLocaleTimeString("es-MX", {
-                                            hour: "numeric",
-                                            minute: "2-digit",
-                                        })}
-                                    </p>
+                                    {(() => {
+                                        const { hora, dia, atrasada } = describirToma(proximaMedicacion.proxima_toma);
+                                        return (
+                                            <>
+                                                {(atrasada || dia) && (
+                                                    <p className="mb-1 text-[clamp(0.95rem,min(6cqw,calc(var(--e)*2.4vh)),1.6rem)] font-semibold first-letter:uppercase">
+                                                        {atrasada ? "Estaba programada" : dia}
+                                                        {atrasada && dia ? ` · ${dia}` : ""}
+                                                    </p>
+                                                )}
+                                                <p className="font-titulo text-[clamp(1.75rem,min(18cqw,calc(var(--e)*6.5vh)),5rem)] font-bold leading-none">
+                                                    {hora}
+                                                </p>
+                                                {atrasada && (
+                                                    <p className="mt-1 text-[clamp(0.95rem,min(6cqw,calc(var(--e)*2.4vh)),1.6rem)] font-semibold">
+                                                        Avísale a tu enfermero
+                                                    </p>
+                                                )}
+                                            </>
+                                        );
+                                    })()}
                                     <p className="mt-[clamp(0.25rem,calc(var(--e)*1.2vh),1rem)] break-words text-[clamp(1rem,min(7cqw,calc(var(--e)*2.8vh)),2rem)]">
                                         {proximaMedicacion.medicamento}
                                         <span className="text-fondo/70"> · {proximaMedicacion.dosis}</span>

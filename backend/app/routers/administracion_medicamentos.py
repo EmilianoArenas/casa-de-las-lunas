@@ -5,6 +5,7 @@ import firebase_admin.auth as firebase_auth
 from app.firebase.connection import db
 from app.schemas.administracion_medicamentos import AdministracionMedicamentoCreate
 from app.services.administracion_medicamentos import registrar_administracion, fecha_ultima_administracion, calcular_proxima_toma
+from app.services.medicacion import esta_activo
 
 router = APIRouter()
 security = HTTPBearer()
@@ -37,6 +38,13 @@ def crear_administracion(residente_id: str,administracion: AdministracionMedicam
             raise HTTPException(
                 status_code=404,
                 detail="El medicamento no existe"
+            )
+
+        # un tratamiento terminado o suspendido ya no se administra (Luna tampoco lo recuerda)
+        if not esta_activo(medicamento.to_dict()):
+            raise HTTPException(
+                status_code=409,
+                detail="Este tratamiento ya terminó o está suspendido; no se puede registrar la toma."
             )
 
         resultado = registrar_administracion(

@@ -4,7 +4,7 @@ from datetime import datetime
 
 from app.services import gemini, intenciones as I, medicacion, metricas, respuestas, sesiones
 from app.services.bitacora import log, error
-from app.services.consultas import en_paralelo
+from app.services.consultas import en_paralelo, en_segundo_plano
 from app.services.dictado import construir_texto, fecha_hablada
 from app.services.estado_dia import obtener_estado_del_dia
 from app.services.identidad import nombre_completo, nombres_de_residentes
@@ -315,6 +315,11 @@ def responder(session_id, pregunta):
         return {"texto": respuestas.SESION_EXPIRADA, "intencion": None, "origen": LOCAL,
                 "alerta": False, "terminar": True, "sesion_activa": False}
 
+    # la tarjeta de la pantalla se actualiza con cada respuesta: si una enfermera registra una toma
+    # o los signos durante la sesion, la tarjeta y Luna dicen lo mismo (se lee mientras Luna responde)
+    proxima_tarjeta = en_segundo_plano(lambda: calcular_proxima_medicacion(resident_id))
+    estado_tarjeta = en_segundo_plano(lambda: obtener_estado_del_dia(resident_id))
+
     pregunta = (pregunta or "").strip()[:MAX_CARACTERES_PREGUNTA]
     contexto = sesion.get("contexto") or {}
     log("VOICE", "transcription received", sensible=pregunta)
@@ -355,4 +360,14 @@ def responder(session_id, pregunta):
         "terminar": respuesta.terminar,
         "sesion_activa": not respuesta.terminar,
         "seguir_escuchando": respuesta.seguir_escuchando and not respuesta.terminar,
+        "tarjetas": _tarjetas(proxima_tarjeta, estado_tarjeta),
     }
+
+
+def _tarjetas(proxima, estado):
+    try:
+        return {"proxima_medicacion": proxima.result(timeout=5), "estado": estado.result(timeout=5)}
+    except Exception as e:
+        # sin datos nuevos la pantalla conserva los que ya tenia
+        error("DATA", f"no se pudieron actualizar las tarjetas: {e!r}")
+        return None
