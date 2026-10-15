@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 
 import { auth } from "../firebase/config";
 import { Aviso, Boton, Campo, Formulario, Pagina, Tarjeta } from "../components/ui";
@@ -11,12 +11,14 @@ function Login({ irARegistro, irAPrincipal, irDueno, irAInicio }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  const [mensaje, setMensaje] = useState("");
+  const [aviso, setAviso] = useState(null);
+  const [cargando, setCargando] = useState(false);
 
 
   async function iniciarSesion(e) {
     e.preventDefault();
-    setMensaje("");
+    setAviso(null);
+    setCargando(true);
 
     try {
         // inicar sesion en firebase
@@ -41,7 +43,6 @@ function Login({ irARegistro, irAPrincipal, irDueno, irAInicio }) {
     if(!respuesta.ok){
         throw new Error(datos.detail || "usuario no autorizado");
     }
-    console.log("Usuario:", datos);
     //mandar al panel
     if(datos.rol==="dueno"){
         irDueno()
@@ -53,11 +54,37 @@ function Login({ irARegistro, irAPrincipal, irDueno, irAInicio }) {
     } catch (error) {
       console.error(error);
       if (error.code ==="auth/invalid-credential" ||error.code=== "auth/wrong-password" || error.code === "auth/user-not-found") {
-        setMensaje("Correo o contraseña incorrectos.");
+        setAviso({ tipo: "error", texto: "Correo o contraseña incorrectos." });
+      } else if (error.code === "auth/too-many-requests") {
+        setAviso({ tipo: "error", texto: "Demasiados intentos. Espera unos minutos o restablece tu contraseña." });
+      } else if (error.code === "auth/network-request-failed") {
+        setAviso({ tipo: "error", texto: "No hay conexión a internet. Revisa la red e inténtalo de nuevo." });
       } else {
-        setMensaje(
-          "No se pudo iniciar sesión.");
+        // sin codigo de Firebase es el mensaje del backend (p. ej. una cuenta sin permiso)
+        setAviso({ tipo: "error", texto: error.code ? "No se pudo iniciar sesión." : error.message });
       }
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  async function restablecerContrasena() {
+    if (!email.trim()) {
+      setAviso({ tipo: "error", texto: "Escribe tu correo arriba y vuelve a tocar «¿Olvidaste tu contraseña?»." });
+      return;
+    }
+    setAviso(null);
+    try {
+      auth.languageCode = "es";
+      await sendPasswordResetEmail(auth, email.trim());
+      // Firebase no dice si el correo existe: el mensaje no lo da por hecho
+      setAviso({ tipo: "exito", texto: "Si el correo está registrado, te llegará un enlace para crear una nueva contraseña." });
+    } catch (error) {
+      console.error(error);
+      setAviso({
+        tipo: "error",
+        texto: error.code === "auth/invalid-email" ? "El correo no es válido." : "No se pudo enviar el correo. Inténtalo de nuevo.",
+      });
     }
   }
 
@@ -90,11 +117,21 @@ function Login({ irARegistro, irAPrincipal, irDueno, irAInicio }) {
             required
           />
 
-          <Boton type="submit">Iniciar sesión</Boton>
+          <Boton type="submit" disabled={cargando}>
+            {cargando ? "Iniciando sesión..." : "Iniciar sesión"}
+          </Boton>
+
+          <button
+            type="button"
+            onClick={restablecerContrasena}
+            className="self-center text-base text-accion underline-offset-4 hover:underline"
+          >
+            ¿Olvidaste tu contraseña?
+          </button>
         </Formulario>
 
         <div className="mt-5 flex flex-col gap-5">
-          <Aviso>{mensaje}</Aviso>
+          <Aviso {...aviso} />
 
           <Boton variante="contorno" onClick={irARegistro}>
             Crear cuenta

@@ -58,11 +58,17 @@ La pantalla del residente funciona **solo por voz**, con la asistente **Luna**:
 3. Con un residente identificado: "Oye, Luna, ¿qué medicamento me toca?". Después de cada
    respuesta Luna escucha una frase más sin palabra clave ("¿Y para qué sirve?").
 4. "Oye, Luna, léeme mi información" repite el resumen; "Oye, Luna, adiós" cierra la sesión.
+   "Oye, Luna, ¿qué puedes hacer?" explica lo que Luna sabe contestar. Un toque en la pantalla
+   mientras Luna habla la interrumpe y pasa a escuchar (los avisos de emergencia no se interrumpen).
    Sin actividad por 2 minutos se regresa sola a la portada.
 5. Si con la sesión abierta otra persona dice "soy Carlos", Luna cierra la sesión anterior
    y busca a Carlos.
 
 Un toque en el logo abre el acceso del personal.
+
+En las pantallas del personal, cada registro (salud, egresos, comidas y tomas de medicamento)
+se puede **deshacer** durante 10 minutos, solo por quien lo guardó; los datos regresan al formulario
+para corregirlos.
 
 **Kiosco:** Chrome no reproduce audio hasta que alguien toca la página; si pasa, la portada
 muestra "Toca la pantalla para despertar a Luna" (un solo toque). Para evitarlo, abrir Chrome con:

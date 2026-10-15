@@ -30,6 +30,7 @@ const FRASES_LUNA = {
     error: "Tuve un problema para buscar tu información. Avisa a tu enfermero.",
 };
 const SIN_CONEXION = "No hay conexión con el sistema. Avisa a tu enfermero.";
+const NOTA_INTERRUMPIR = "Toca la pantalla para interrumpir";
 const SESION_EXPIRADA = "Por tu seguridad, necesito que me digas tu nombre otra vez.";
 
 const pausa = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -228,7 +229,7 @@ function calcularEdad(fechaNacimiento) {
 
 let portadaYaMostrada = false;
 
-function Portada({ irALogin, indicador, falla, requiereToque, alTocar }) {
+function Portada({ irALogin, indicador, falla, requiereToque, alTocar, alInterrumpir }) {
     const [primeraVez] = useState(() => !portadaYaMostrada);
 
     useEffect(() => {
@@ -242,7 +243,7 @@ function Portada({ irALogin, indicador, falla, requiereToque, alTocar }) {
 
     return (
         <main
-            onClick={requiereToque ? alTocar : undefined}
+            onClick={requiereToque ? alTocar : alInterrumpir}
             className={`relative flex min-h-dvh flex-col items-center justify-center overflow-hidden bg-fondo px-4 py-8 sm:px-6 sm:py-10 bajo:py-4 ${
                 requiereToque ? "cursor-pointer" : ""
             }`}
@@ -274,7 +275,7 @@ function Portada({ irALogin, indicador, falla, requiereToque, alTocar }) {
                 </div>
 
                 <div {...entrada("", "animate-emerger", 1100)}>
-                    <IndicadorLuna grande {...indicador} />
+                    <IndicadorLuna grande {...indicador} nota={indicador.estado === "hablando" ? NOTA_INTERRUMPIR : null} />
                 </div>
             </div>
 
@@ -311,6 +312,9 @@ function InicioResidente({ irALogin }) {
     const estadoRef = useRef("dormida");
     const vivoRef = useRef(false);
     const ultimaActividadRef = useRef(0);
+    // un toque mientras Luna habla la calla y pasa a escuchar
+    const interrumpidaRef = useRef(false);
+    const callarRef = useRef(null);
     const { escuchar, esperarPalabraClave, detener } = useReconocimientoVoz();
 
     useEffect(() => {
@@ -414,8 +418,17 @@ function InicioResidente({ irALogin }) {
             const fin = () => {
                 if (terminado) return;
                 terminado = true;
+                callarRef.current = null;
                 marcarActividad();
                 resolve();
+            };
+            callarRef.current = () => {
+                if (audio) {
+                    audio.onended = audio.onerror = null;
+                    audio.pause();
+                }
+                window.speechSynthesis?.cancel();
+                fin();
             };
             const usarNavegador = () => {
                 if (terminado) return;
@@ -432,16 +445,25 @@ function InicioResidente({ irALogin }) {
     }
 
     function decirFrase(clave) {
+        interrumpidaRef.current = false;
         return decir(`${API}/asistente/audio/${clave}`, FRASES_LUNA[clave]);
+    }
+
+    function interrumpir() {
+        // un aviso de emergencia se escucha completo
+        if (estadoRef.current !== "hablando" || !callarRef.current) return;
+        interrumpidaRef.current = true;
+        callarRef.current();
     }
 
     // el backend sintetiza las frases en segundo plano: la primera suena sin esperar a las demas
     // y la siguiente se descarga mientras suena la actual
     function decirDictado(dictado, estadoAlHablar = "hablando", sigue = () => true) {
+        interrumpidaRef.current = false;
         return recorrerDictado(
             dictado,
             (url, frase) => decir(url, frase, estadoAlHablar),
-            () => vivoRef.current && sigue()
+            () => vivoRef.current && sigue() && !interrumpidaRef.current
         );
     }
 
@@ -512,7 +534,10 @@ function InicioResidente({ irALogin }) {
 
         await decirDictado(datos.dictado, "hablando", () => infoRef.current === datos);
 
-        if (sesionRef.current && infoRef.current === datos) await conversar("");
+        if (sesionRef.current && infoRef.current === datos) {
+            if (interrumpidaRef.current) await conversar(await escucharFrase());
+            else await conversar("");
+        }
     }
 
     async function enviarPregunta(texto) {
@@ -577,18 +602,21 @@ function InicioResidente({ irALogin }) {
                 falla={falla}
                 requiereToque={requiereToque}
                 alTocar={activarConToque}
+                alInterrumpir={interrumpir}
             />
         );
     }
 
-    return <VistaResidente info={info} indicador={indicador} falla={falla} irALogin={irALogin} />;
+    return (
+        <VistaResidente info={info} indicador={indicador} falla={falla} irALogin={irALogin} alInterrumpir={interrumpir} />
+    );
 }
 
-function VistaResidente({ info, indicador, falla, irALogin }) {
+function VistaResidente({ info, indicador, falla, irALogin, alInterrumpir }) {
     const { residente, proxima_medicacion: proximaMedicacion, estado: estadoSalud } = info;
 
     return (
-        <main className="flex min-h-dvh flex-col bg-fondo px-4 py-[clamp(0.5rem,calc(var(--e)*2.5vh),2.5rem)] [--e:0.8] max-sm:[@media(max-height:700px)]:[--e:0.65] sm:px-6 sm:[--e:1] lg:px-10 lg:[--e:1.2] bajo:[--e:0.9]">
+        <main onClick={alInterrumpir} className="flex min-h-dvh flex-col bg-fondo px-4 py-[clamp(0.5rem,calc(var(--e)*2.5vh),2.5rem)] [--e:0.8] max-sm:[@media(max-height:700px)]:[--e:0.65] sm:px-6 sm:[--e:1] lg:px-10 lg:[--e:1.2] bajo:[--e:0.9]">
             <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-[clamp(0.4rem,calc(var(--e)*2.2vh),2rem)]">
                 <header className="flex animate-suave items-center justify-between gap-4">
                     <Logo irALogin={irALogin} className="w-[clamp(4.5rem,calc(var(--e)*13vh),11rem)] shrink-0" />
@@ -654,7 +682,10 @@ function VistaResidente({ info, indicador, falla, irALogin }) {
 
                 {/* Luna: centrada en el espacio que queda debajo de los datos */}
                 <div style={{ animationDelay: "500ms" }} className="flex flex-1 animate-aparecer items-center justify-center">
-                    <IndicadorLuna {...indicador} nota="Para terminar, di «Oye, Luna, adiós»" />
+                    <IndicadorLuna
+                        {...indicador}
+                        nota={indicador.estado === "hablando" ? NOTA_INTERRUMPIR : "Para terminar, di «Oye, Luna, adiós»"}
+                    />
                 </div>
 
                 <AvisoFalla falla={falla} />

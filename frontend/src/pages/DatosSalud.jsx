@@ -1,31 +1,64 @@
-
 import { useState } from "react";
 import { auth } from "../firebase/config";
-import {Aviso,AreaTexto,Boton,Campo,Formulario,Pagina,Rejilla,Selector,Tarjeta} from "../components/ui";
+import {
+    Aviso, AreaTexto, Boton, Campo, Confirmacion, DatoResumen, Formulario, Pagina, Rejilla, Selector, Tarjeta,
+} from "../components/ui";
 import { API } from "../config";
+import { deshacerRegistro } from "../servicios/registros";
+
+const VACIO = {
+    frecuencia_cardiaca: "",
+    frecuencia_respiratoria: "",
+    tension_arterial: "",
+    saturacion_oxigeno: "",
+    glucosa: "",
+    temperatura: "",
+    comentarios: "",
+    turno: "",
+};
+
+// los mismos rangos normales que usa el backend para el estado del dia (services/estado_dia.py)
+const RANGOS_NORMALES = {
+    frecuencia_cardiaca: [60, 100],
+    frecuencia_respiratoria: [12, 24],
+    saturacion_oxigeno: [94, 100],
+    glucosa: [70, 140],
+    temperatura: [35.5, 37.7],
+};
+
+function fueraDeRango(campo, valor) {
+    const rango = RANGOS_NORMALES[campo];
+    const numero = parseFloat(valor);
+    if (!rango || Number.isNaN(numero)) return null;
+    return numero < rango[0] || numero > rango[1] ? `Fuera del rango normal (${rango[0]}–${rango[1]})` : null;
+}
+
+function tensionFueraDeRango(valor) {
+    const [sistolica, diastolica] = valor.split("/").map((parte) => parseFloat(parte));
+    if (Number.isNaN(sistolica) || Number.isNaN(diastolica)) return null;
+    const normal = sistolica >= 90 && sistolica <= 139 && diastolica >= 60 && diastolica <= 89;
+    return normal ? null : "Fuera del rango normal (90–139 / 60–89)";
+}
 
 function DatosSalud({ residenteId, regresar }) {
-    const [frecuenciaCardiaca, setFrecuenciaCardiaca] = useState("");
-    const [frecuenciaRespiratoria, setFrecuenciaRespiratoria] = useState("");
-    const [tensionArterial, setTensionArterial] = useState("");
-    const [saturacionOxigeno, setSaturacionOxigeno] = useState("");
-    const [glucosa, setGlucosa] = useState("");
-    const [temperatura, setTemperatura] = useState("");
-    const [comentarios, setComentarios] = useState("");
-    const [turno, setTurno] = useState("");
-    const [mensaje, setMensaje] = useState("");
+    const [datos, setDatos] = useState(VACIO);
+    const [aviso, setAviso] = useState(null);
     const [datosConfirmar, setDatosConfirmar] = useState(false);
     const [guardando, setGuardando] = useState(false);
 
+    function cambiar(campo) {
+        return (e) => setDatos((anteriores) => ({ ...anteriores, [campo]: e.target.value }));
+    }
+
     async function registrarDatosSalud() {
-        setMensaje("");
+        setAviso(null);
         setGuardando(true);
 
         try {
             const usuario = auth.currentUser;
 
             if (!usuario) {
-                setMensaje("No hay una sesión iniciada.");
+                setAviso({ tipo: "error", texto: "No hay una sesión iniciada." });
                 return;
             }
 
@@ -39,47 +72,44 @@ function DatosSalud({ residenteId, regresar }) {
                         "Content-Type": "application/json",
                         "Authorization": `Bearer ${token}`
                     },
-                    body: JSON.stringify({
-                        frecuencia_cardiaca: frecuenciaCardiaca,
-                        frecuencia_respiratoria: frecuenciaRespiratoria,
-                        tension_arterial: tensionArterial,
-                        saturacion_oxigeno: saturacionOxigeno,
-                        glucosa: glucosa,
-                        temperatura: temperatura,
-                        comentarios: comentarios,
-                        turno: turno
-                    })
+                    body: JSON.stringify(datos)
                 }
             );
 
-            const datos = await respuesta.json();
+            const resultado = await respuesta.json();
 
             if (!respuesta.ok) {
                 throw new Error(
-                    datos.detail || "Error al registrar los datos de salud."
+                    resultado.detail || "Error al registrar los datos de salud."
                 );
             }
 
-            setMensaje("Datos de salud registrados correctamente.");
-            setFrecuenciaCardiaca("");
-            setFrecuenciaRespiratoria("");
-            setTensionArterial("");
-            setSaturacionOxigeno("");
-            setGlucosa("");
-            setTemperatura("");
-            setComentarios("");
-            setTurno("");
+            const guardados = datos;
+            setDatos(VACIO);
+            setAviso({
+                tipo: "exito",
+                texto: "Datos de salud registrados correctamente.",
+                accion: { texto: "Deshacer", alPulsar: () => deshacer(resultado.salud_id, guardados) },
+            });
 
         } catch (error) {
             console.error(error);
-            setMensaje(error.message);
+            setAviso({ tipo: "error", texto: error.message });
         } finally {
             setGuardando(false);
+            setDatosConfirmar(false);
         }
     }
 
-    function cancelarConfirmacion() {
-        setDatosConfirmar(false);
+    async function deshacer(saludId, guardados) {
+        try {
+            await deshacerRegistro(residenteId, "salud", saludId);
+            // los datos regresan al formulario para corregirlos
+            setDatos(guardados);
+            setAviso({ tipo: "info", texto: "Se deshizo el registro. Corrige los datos y vuelve a guardarlos." });
+        } catch (error) {
+            setAviso({ tipo: "error", texto: error.message });
+        }
     }
 
     return (
@@ -92,62 +122,81 @@ function DatosSalud({ residenteId, regresar }) {
                 <Formulario
                     onSubmit={(e) => {
                         e.preventDefault();
-                        setMensaje("");
+                        setAviso(null);
                         setDatosConfirmar(true);
                     }}
                 >
                     <Rejilla>
                         <Campo
-                            etiqueta="Frecuencia cardiaca"
-                            type="text"
+                            etiqueta="Frecuencia cardiaca (lpm)"
+                            type="number"
+                            inputMode="numeric"
+                            min="20"
+                            max="250"
                             placeholder="Ej. 72"
-                            value={frecuenciaCardiaca}
-                            onChange={(e) => setFrecuenciaCardiaca(e.target.value)}
+                            value={datos.frecuencia_cardiaca}
+                            onChange={cambiar("frecuencia_cardiaca")}
                             required
                         />
 
                         <Campo
-                            etiqueta="Frecuencia respiratoria"
-                            type="text"
+                            etiqueta="Frecuencia respiratoria (rpm)"
+                            type="number"
+                            inputMode="numeric"
+                            min="4"
+                            max="60"
                             placeholder="Ej. 16"
-                            value={frecuenciaRespiratoria}
-                            onChange={(e) => setFrecuenciaRespiratoria(e.target.value)}
+                            value={datos.frecuencia_respiratoria}
+                            onChange={cambiar("frecuencia_respiratoria")}
                             required
                         />
 
                         <Campo
-                            etiqueta="Tensión arterial"
+                            etiqueta="Tensión arterial (mmHg)"
                             type="text"
+                            inputMode="numeric"
+                            pattern="\d{2,3}\s*/\s*\d{2,3}"
+                            title="Escribe la tensión como sistólica/diastólica, por ejemplo 120/80"
                             placeholder="Ej. 120/80"
-                            value={tensionArterial}
-                            onChange={(e) => setTensionArterial(e.target.value)}
+                            value={datos.tension_arterial}
+                            onChange={cambiar("tension_arterial")}
                             required
                         />
 
                         <Campo
-                            etiqueta="Saturación de oxígeno"
-                            type="text"
+                            etiqueta="Saturación de oxígeno (%)"
+                            type="number"
+                            inputMode="numeric"
+                            min="50"
+                            max="100"
                             placeholder="Ej. 96"
-                            value={saturacionOxigeno}
-                            onChange={(e) => setSaturacionOxigeno(e.target.value)}
+                            value={datos.saturacion_oxigeno}
+                            onChange={cambiar("saturacion_oxigeno")}
                             required
                         />
 
                         <Campo
-                            etiqueta="Glucosa"
-                            type="text"
+                            etiqueta="Glucosa (mg/dL)"
+                            type="number"
+                            inputMode="numeric"
+                            min="20"
+                            max="600"
                             placeholder="Ej. 100"
-                            value={glucosa}
-                            onChange={(e) => setGlucosa(e.target.value)}
+                            value={datos.glucosa}
+                            onChange={cambiar("glucosa")}
                             required
                         />
 
                         <Campo
-                            etiqueta="Temperatura"
-                            type="text"
+                            etiqueta="Temperatura (°C)"
+                            type="number"
+                            inputMode="decimal"
+                            min="30"
+                            max="45"
+                            step="0.1"
                             placeholder="Ej. 36.5"
-                            value={temperatura}
-                            onChange={(e) => setTemperatura(e.target.value)}
+                            value={datos.temperatura}
+                            onChange={cambiar("temperatura")}
                             required
                         />
                     </Rejilla>
@@ -156,14 +205,14 @@ function DatosSalud({ residenteId, regresar }) {
                         etiqueta="Comentarios"
                         rows="3"
                         placeholder="Comentarios"
-                        value={comentarios}
-                        onChange={(e) => setComentarios(e.target.value)}
+                        value={datos.comentarios}
+                        onChange={cambiar("comentarios")}
                     />
 
                     <Selector
                         etiqueta="Turno"
-                        value={turno}
-                        onChange={(e) => setTurno(e.target.value)}
+                        value={datos.turno}
+                        onChange={cambiar("turno")}
                         required
                     >
                         <option value="">Selecciona el turno</option>
@@ -172,7 +221,7 @@ function DatosSalud({ residenteId, regresar }) {
                         <option value="Nocturno">Nocturno</option>
                     </Selector>
 
-                    {mensaje && <Aviso>{mensaje}</Aviso>}
+                    <Aviso {...aviso} />
 
                     <Boton type="submit">
                         Revisar datos de salud
@@ -181,82 +230,30 @@ function DatosSalud({ residenteId, regresar }) {
             </Tarjeta>
 
             {datosConfirmar && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
-                    <div
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="titulo-confirmacion"
-                        className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
-                    >
-                        <h2
-                            id="titulo-confirmacion"
-                            className="text-xl font-bold text-gray-800"
-                        >
-                            Confirmar datos de salud
-                        </h2>
-
-                        <p className="mt-2 text-gray-600">
-                            Revisa la información antes de guardarla.
-                        </p>
-
-                        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <DatoResumen etiqueta="Frecuencia cardiaca" valor={`${frecuenciaCardiaca} lpm`} />
-                            <DatoResumen etiqueta="Frecuencia respiratoria" valor={`${frecuenciaRespiratoria} rpm`} />
-                            <DatoResumen etiqueta="Tensión arterial" valor={tensionArterial} />
-                            <DatoResumen etiqueta="Saturación de oxígeno" valor={`${saturacionOxigeno} %`} />
-                            <DatoResumen etiqueta="Glucosa" valor={glucosa} />
-                            <DatoResumen etiqueta="Temperatura" valor={`${temperatura} °C`} />
-                            <DatoResumen etiqueta="Turno" valor={turno} />
-
-                            <div className="rounded-lg bg-gray-50 p-3 sm:col-span-2">
-                                <p className="text-sm text-gray-500">Comentarios</p>
-                                <p className="mt-1 break-words text-gray-800">
-                                    {comentarios.trim() || "Sin comentarios"}
-                                </p>
-                            </div>
-                        </div>
-
-                        <p className="mt-4 text-sm text-gray-600">
-                            ¿Confirmas que estos datos son correctos?
-                        </p>
-
-                        <div className="mt-6 flex flex-wrap justify-end gap-3">
-                            <button
-                                type="button"
-                                onClick={cancelarConfirmacion}
-                                disabled={guardando}
-                                className="rounded-xl border border-gray-300 px-5 py-2 text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-                            >
-                                Corregir
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={async () => {
-                                    setDatosConfirmar(false);
-                                    await registrarDatosSalud();
-                                }}
-                                disabled={guardando}
-                                className="rounded-xl bg-blue-700 px-5 py-2 font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-                            >
-                                {guardando ? "Guardando..." : "Confirmar y guardar"}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <Confirmacion
+                    titulo="Confirmar datos de salud"
+                    pregunta="¿Confirmas que estos datos son correctos?"
+                    guardando={guardando}
+                    alCancelar={() => setDatosConfirmar(false)}
+                    alConfirmar={registrarDatosSalud}
+                >
+                    <DatoResumen etiqueta="Frecuencia cardiaca" valor={`${datos.frecuencia_cardiaca} lpm`}
+                        alerta={fueraDeRango("frecuencia_cardiaca", datos.frecuencia_cardiaca)} />
+                    <DatoResumen etiqueta="Frecuencia respiratoria" valor={`${datos.frecuencia_respiratoria} rpm`}
+                        alerta={fueraDeRango("frecuencia_respiratoria", datos.frecuencia_respiratoria)} />
+                    <DatoResumen etiqueta="Tensión arterial" valor={datos.tension_arterial}
+                        alerta={tensionFueraDeRango(datos.tension_arterial)} />
+                    <DatoResumen etiqueta="Saturación de oxígeno" valor={`${datos.saturacion_oxigeno} %`}
+                        alerta={fueraDeRango("saturacion_oxigeno", datos.saturacion_oxigeno)} />
+                    <DatoResumen etiqueta="Glucosa" valor={`${datos.glucosa} mg/dL`}
+                        alerta={fueraDeRango("glucosa", datos.glucosa)} />
+                    <DatoResumen etiqueta="Temperatura" valor={`${datos.temperatura} °C`}
+                        alerta={fueraDeRango("temperatura", datos.temperatura)} />
+                    <DatoResumen etiqueta="Turno" valor={datos.turno} />
+                    <DatoResumen etiqueta="Comentarios" valor={datos.comentarios.trim() || "Sin comentarios"} ancho />
+                </Confirmacion>
             )}
         </Pagina>
-    );
-}
-
-function DatoResumen({ etiqueta, valor }) {
-    return (
-        <div className="rounded-lg bg-gray-50 p-3">
-            <p className="text-sm text-gray-500">{etiqueta}</p>
-            <p className="mt-1 break-words font-semibold text-gray-800">
-                {valor}
-            </p>
-        </div>
     );
 }
 

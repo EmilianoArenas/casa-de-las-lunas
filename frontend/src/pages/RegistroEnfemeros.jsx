@@ -15,11 +15,13 @@ function RegistroEnfermero({ irALogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  const [mensaje, setMensaje] = useState("");
+  const [aviso, setAviso] = useState(null);
+  const [cargando, setCargando] = useState(false);
 
   async function registrarEnfermero(e) {
     e.preventDefault();
-    setMensaje("");
+    setAviso(null);
+    setCargando(true);
     try {
 
       const resultado =
@@ -57,7 +59,7 @@ function RegistroEnfermero({ irALogin }) {
       }
 
 
-      setMensaje("Cuenta creada correctamente");
+      setAviso({ tipo: "exito", texto: "Cuenta creada correctamente. Ya puedes iniciar sesión." });
 
       setNombre("");
       setApellidos("");
@@ -71,16 +73,18 @@ function RegistroEnfermero({ irALogin }) {
       console.error(error);
 
       if (error.code ==="auth/email-already-in-use") {
-        setMensaje("Este correo ya está registrado.");
+        setAviso({ tipo: "error", texto: "Este correo ya está registrado." });
 
       } else if (error.code ==="auth/weak-password") {
-        setMensaje("La contraseña debe tener al menos 6 caracteres.");
+        setAviso({ tipo: "error", texto: "La contraseña debe tener al menos 6 caracteres." });
 
       } else if (error.code ==="auth/invalid-email") {
-        setMensaje("El correo no es válido.");
+        setAviso({ tipo: "error", texto: "El correo no es válido." });
       } else {
-        setMensaje(error.message);
+        setAviso({ tipo: "error", texto: error.message });
       }
+    } finally {
+      setCargando(false);
     }
   }
 
@@ -151,9 +155,9 @@ function RegistroEnfermero({ irALogin }) {
             />
           </Rejilla>
 
-          <Aviso>{mensaje}</Aviso>
+          <Aviso {...aviso} />
 
-          <Boton type="submit">Crear cuenta</Boton>
+          <Boton type="submit" disabled={cargando}>{cargando ? "Creando cuenta..." : "Crear cuenta"}</Boton>
         </Formulario>
       </Tarjeta>
     </Pagina>

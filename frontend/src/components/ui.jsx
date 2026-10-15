@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import logo from "../assets/logo.png";
 
 const ICONOS = {
@@ -184,12 +185,97 @@ export function Dato({ etiqueta, children }) {
     );
 }
 
-export function Aviso({ children }) {
-    if (!children) return null;
+const ESTILOS_AVISO = {
+    info: "bg-fondo/10",
+    exito: "bg-emerald-600 text-white",
+    error: "bg-red-700 text-white",
+};
+
+// mensaje de resultado: verde si salio bien, rojo si fallo; `accion` agrega un boton (p. ej. "Deshacer")
+export function Aviso({ tipo = "info", texto, accion, children }) {
+    const contenido = texto ?? children;
+    if (!contenido) return null;
     return (
-        <p key={children} role="status" className="animate-suave rounded-xl bg-fondo/10 px-4 py-3 text-lg">
-            {children}
-        </p>
+        <div
+            key={contenido}
+            role={tipo === "error" ? "alert" : "status"}
+            className={`animate-suave flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 text-lg ${ESTILOS_AVISO[tipo]}`}
+        >
+            <p>
+                {tipo === "exito" && "✓ "}
+                {contenido}
+            </p>
+            {accion && (
+                <button
+                    type="button"
+                    onClick={accion.alPulsar}
+                    disabled={accion.desactivado}
+                    className="touch-manipulation rounded-lg border-2 border-current px-4 py-1.5 font-semibold transition hover:bg-white/15 disabled:opacity-50"
+                >
+                    {accion.texto}
+                </button>
+            )}
+        </div>
+    );
+}
+
+// ventana para revisar los datos antes de guardarlos; Escape o tocar fuera la cierra
+export function Confirmacion({
+    titulo,
+    descripcion = "Revisa la información antes de guardarla.",
+    pregunta,
+    guardando = false,
+    alCancelar,
+    alConfirmar,
+    children,
+}) {
+    useEffect(() => {
+        function alTeclear(evento) {
+            if (evento.key === "Escape" && !guardando) alCancelar();
+        }
+        window.addEventListener("keydown", alTeclear);
+        return () => window.removeEventListener("keydown", alTeclear);
+    }, [guardando, alCancelar]);
+
+    return (
+        <div
+            onClick={guardando ? undefined : alCancelar}
+            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-contenedor/60 p-4 backdrop-blur-sm"
+        >
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="titulo-confirmacion"
+                onClick={(evento) => evento.stopPropagation()}
+                className="animate-suave my-auto w-full max-w-lg rounded-3xl bg-contenedor p-6 text-fondo shadow-2xl md:p-8"
+            >
+                <h2 id="titulo-confirmacion" className="font-titulo text-2xl font-bold">
+                    {titulo}
+                </h2>
+                {descripcion && <p className="mt-2 text-lg text-fondo/70">{descripcion}</p>}
+                {children && <div className="mt-5 grid gap-3 sm:grid-cols-2">{children}</div>}
+                {pregunta && <p className="mt-5 text-lg">{pregunta}</p>}
+
+                <div className="mt-6 flex flex-wrap justify-end gap-3">
+                    <Boton variante="contorno" onClick={alCancelar} disabled={guardando}>
+                        Corregir
+                    </Boton>
+                    <Boton onClick={alConfirmar} disabled={guardando} autoFocus>
+                        {guardando ? "Guardando..." : "Confirmar y guardar"}
+                    </Boton>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export function DatoResumen({ etiqueta, valor, alerta, ancho = false }) {
+    return (
+        <div className={`rounded-xl bg-fondo/10 p-3 ${ancho ? "sm:col-span-2" : ""}`}>
+            <p className="text-sm text-fondo/70">{etiqueta}</p>
+            <p className="mt-1 break-words text-lg font-semibold">{valor || "—"}</p>
+            {alerta && <p className="mt-1 text-sm font-semibold text-amber-300">⚠ {alerta}</p>}
+        </div>
     );
 }
 

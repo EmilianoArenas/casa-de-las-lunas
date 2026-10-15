@@ -16,6 +16,7 @@ from app.routers.voz import router as voz_router
 from app.routers.reportes import router as reportes_router
 from app.routers.portada import router as portada_router
 from app.routers.asistente import router as asistente_router
+from app.routers.registros import router as registros_router
 from app.firebase.connection import db
 from app.services.dictado import FRASES_FIJAS
 from app.services.respuestas import FRASES_FIJAS_ASISTENTE
@@ -81,6 +82,8 @@ app.include_router(reportes_router)
 app.include_router(portada_router)
 #asistente de voz (preguntas del residente)
 app.include_router(asistente_router)
+#deshacer un registro guardado por error
+app.include_router(registros_router)
 
 @app.get("/")
 def root():

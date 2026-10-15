@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { auth } from "../firebase/config";
-import { Aviso, AreaTexto, Boton, Dato, Pagina, Rejilla, Selector, Tarjeta } from "../components/ui";
+import {
+    Aviso, AreaTexto, Boton, Confirmacion, Dato, DatoResumen, Pagina, Rejilla, Selector, Tarjeta,
+} from "../components/ui";
 import { API } from "../config";
+import { deshacerRegistro } from "../servicios/registros";
 
 function Medicamentos({ residenteId, regresar }) {
 
@@ -13,6 +16,8 @@ function Medicamentos({ residenteId, regresar }) {
     const [estados, setEstados] = useState({});
     const [observaciones, setObservaciones] = useState({});
     const [guardando, setGuardando] = useState({});
+    // resultado de la ultima administracion de cada medicamento, con su boton "Deshacer"
+    const [avisos, setAvisos] = useState({});
 
     const [proximasTomas, setProximasTomas] = useState({});
 
@@ -103,15 +108,39 @@ function Medicamentos({ residenteId, regresar }) {
         }
 
         setProximasTomas((anterior) => ({...anterior,[medicamento.id]: datos.proxima_toma}));
-
+        setObservaciones((anterior) => ({...anterior,[medicamento.id]: ""}));
+        mostrarAviso(medicamento.id, {
+            tipo: "exito",
+            texto: `${estado} registrado.`,
+            accion: {
+                texto: "Deshacer",
+                alPulsar: () => deshacer(medicamento.id, datos.administracion_id, { estado, observacion }),
+            },
+        });
 
     } catch (error) {
         console.error(error);
-        setMensaje(error.message);
+        mostrarAviso(medicamento.id, { tipo: "error", texto: error.message });
     } finally {
         setGuardando((anterior) => ({...anterior,[medicamento.id]: false}));
     }
 }
+
+    function mostrarAviso(medicamentoId, aviso) {
+        setAvisos((anteriores) => ({ ...anteriores, [medicamentoId]: aviso }));
+    }
+
+    async function deshacer(medicamentoId, administracionId, { estado, observacion }) {
+        try {
+            const datos = await deshacerRegistro(residenteId, "administracion", administracionId);
+            setProximasTomas((anterior) => ({ ...anterior, [medicamentoId]: datos.proxima_toma }));
+            setEstados((anteriores) => ({ ...anteriores, [medicamentoId]: estado }));
+            setObservaciones((anteriores) => ({ ...anteriores, [medicamentoId]: observacion }));
+            mostrarAviso(medicamentoId, { tipo: "info", texto: "Se deshizo el registro de esta administración." });
+        } catch (error) {
+            mostrarAviso(medicamentoId, { tipo: "error", texto: error.message });
+        }
+    }
 
     return (
         <Pagina
@@ -123,7 +152,7 @@ function Medicamentos({ residenteId, regresar }) {
                 {cargando && (
                     <p className="text-lg text-contenedor/70">Cargando medicamentos...</p>
                 )}
-                {mensaje && <Aviso>{mensaje}</Aviso>}
+                {mensaje && <Aviso tipo="error">{mensaje}</Aviso>}
 
                 {!cargando && !mensaje && medicamentos.length === 0 && (
                     <p className="text-lg text-contenedor/70">Este residente no tiene medicamentos registrados.</p>
@@ -177,11 +206,16 @@ function Medicamentos({ residenteId, regresar }) {
                                 rows="3"
                             />
 
+                            <Aviso {...avisos[medicamento.id]} />
+
                             <Boton
-                                onClick={() => setMedicamentoConfirmar(medicamento)}
+                                onClick={() => {
+                                    mostrarAviso(medicamento.id, null);
+                                    setMedicamentoConfirmar(medicamento);
+                                }}
                                 disabled={guardando[medicamento.id]}
                             >
-                                Registrar administración
+                                {guardando[medicamento.id] ? "Guardando..." : "Registrar administración"}
                             </Boton>
                         </div>
                     </Tarjeta>
@@ -189,45 +223,27 @@ function Medicamentos({ residenteId, regresar }) {
             </div>
 
             {medicamentoConfirmar && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-
-            <h2 className="text-xl font-bold text-gray-800">
-                Confirmar administración
-            </h2>
-
-            <p className="mt-4 text-gray-700">
-                ¿Confirmas la administración del medicamento{" "}
-                <strong>{medicamentoConfirmar.nombre}</strong>?
-            </p>
-
-            <div className="mt-6 flex justify-end gap-3">
-
-                <button
-                    type="button"
-                    onClick={() => setMedicamentoConfirmar(null)}
-                    className="rounded-xl border border-gray-300 px-5 py-2 text-gray-700 hover:bg-gray-100"
-                >
-                    No
-                </button>
-
-                <button
-                    type="button"
-                    onClick={async () => {
-                        const medicamento = medicamentoConfirmar;
+                <Confirmacion
+                    titulo="Confirmar administración"
+                    descripcion="Revisa la información antes de registrarla."
+                    pregunta="¿Confirmas este registro?"
+                    guardando={guardando[medicamentoConfirmar.id]}
+                    alCancelar={() => setMedicamentoConfirmar(null)}
+                    alConfirmar={async () => {
+                        await registrarAdministracion(medicamentoConfirmar);
                         setMedicamentoConfirmar(null);
-                        await registrarAdministracion(medicamento);
                     }}
-                    disabled={guardando[medicamentoConfirmar.id]}
-                    className="rounded-xl bg-blue-700 px-5 py-2 font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
                 >
-                    Sí, confirmar
-                </button>
-            </div>
-        </div>
-    </div>
-)}
+                    <DatoResumen etiqueta="Medicamento" valor={medicamentoConfirmar.nombre} />
+                    <DatoResumen etiqueta="Dosis" valor={medicamentoConfirmar.dosis} />
+                    <DatoResumen etiqueta="Estado" valor={estados[medicamentoConfirmar.id] || "Administrado"} ancho />
+                    <DatoResumen
+                        etiqueta="Observaciones"
+                        valor={(observaciones[medicamentoConfirmar.id] || "").trim() || "Sin observaciones"}
+                        ancho
+                    />
+                </Confirmacion>
+            )}
         </Pagina>
     );
 }
