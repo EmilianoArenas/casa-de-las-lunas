@@ -1,9 +1,14 @@
 import { useState } from "react";
 import { auth } from "../firebase/config";
 import {
-  AreaTexto, Aviso, Bloque, Boton, Campo, Formulario, Icono, Pagina, Rejilla, Selector, Subtitulo, Tarjeta
+  AreaTexto, Aviso, Bloque, Boton, Campo, Confirmacion, DatoResumen, Formulario, Icono, Pagina, Rejilla, Selector,
+  Subtitulo, Tarjeta
 } from "../components/ui";
 import { API } from "../config";
+
+// el backend calcula la proxima toma con "Cada N horas": con texto libre ("c/8h") no se calculaba
+const FRECUENCIAS = ["Cada 4 horas", "Cada 6 horas", "Cada 8 horas", "Cada 12 horas", "Cada 24 horas", "Cada 48 horas"];
+const SOLO_SI_SE_NECESITA = "Solo si se necesita";
 
 function RegistroResidente({ regresar }) {
 
@@ -41,7 +46,9 @@ function RegistroResidente({ regresar }) {
 ]);
 
 
-  const [mensaje, setMensaje] = useState("");
+  const [aviso, setAviso] = useState(null);
+  const [confirmar, setConfirmar] = useState(false);
+  const [guardando, setGuardando] = useState(false);
 
   function agregarMedicamento() {
   setMedicamentos([
@@ -75,15 +82,15 @@ function actualizarMedicamento(index, campo, valor) {
   setMedicamentos(nuevosMedicamentos);
 }
 
-  async function registrarResidente(e) {
-    e.preventDefault();
-    setMensaje("");
+  async function registrarResidente() {
+    setAviso(null);
+    setGuardando(true);
 
     try {
       const usuario = auth.currentUser;
 
       if (!usuario) {
-        setMensaje("No hay una sesión iniciada.");
+        setAviso({ tipo: "error", texto: "No hay una sesión iniciada." });
         return;
       }
 
@@ -138,7 +145,7 @@ function actualizarMedicamento(index, campo, valor) {
         throw new Error(datos.detail || "Error al registrar residente.");
       }
 
-      setMensaje("Residente registrado correctamente.");
+      setAviso({ tipo: "exito", texto: `${nombre} ${apellidos} quedó registrado correctamente.` });
 
       setNombre("");
       setApellidos("");
@@ -175,7 +182,10 @@ function actualizarMedicamento(index, campo, valor) {
 
     } catch (error) {
       console.error(error);
-      setMensaje(error.message);
+      setAviso({ tipo: "error", texto: error.message });
+    } finally {
+      setGuardando(false);
+      setConfirmar(false);
     }
   }
 
@@ -187,7 +197,13 @@ function actualizarMedicamento(index, campo, valor) {
       accion={{ texto: "Regresar", alPulsar: regresar }}
     >
       <Tarjeta>
-        <Formulario onSubmit={registrarResidente}>
+        <Formulario
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAviso(null);
+            setConfirmar(true);
+          }}
+        >
 
           <Subtitulo>👵 Datos del residente</Subtitulo>
           <Rejilla>
@@ -292,10 +308,16 @@ function actualizarMedicamento(index, campo, valor) {
                   <option value="Nasal">Nasal</option>
                 </Selector>
 
-                <Campo etiqueta="Frecuencia" type="text" placeholder="Ej. Cada 8 horas" value={medicamento.frecuencia}
+                <Selector etiqueta="Frecuencia" value={medicamento.frecuencia}
                   onChange={(e) => actualizarMedicamento(index, "frecuencia", e.target.value)}
                   required
-                />
+                >
+                  <option value="">Selecciona la frecuencia</option>
+                  {FRECUENCIAS.map((frecuencia) => (
+                    <option key={frecuencia} value={frecuencia}>{frecuencia}</option>
+                  ))}
+                  <option value={SOLO_SI_SE_NECESITA}>{SOLO_SI_SE_NECESITA} (sin horario)</option>
+                </Selector>
 
                 <Campo etiqueta="Fecha de inicio" type="date" value={medicamento.fecha_inicio}
                   onChange={(e) => actualizarMedicamento(index, "fecha_inicio", e.target.value)}
@@ -329,12 +351,32 @@ function actualizarMedicamento(index, campo, valor) {
             Agregar medicamento
           </Boton>
 
-          <Aviso>{mensaje}</Aviso>
+          <Aviso {...aviso} />
 
-          <Boton type="submit">Registrar residente</Boton>
+          <Boton type="submit">Revisar y registrar</Boton>
 
         </Formulario>
       </Tarjeta>
+
+      {confirmar && (
+        <Confirmacion
+          titulo="Confirmar registro"
+          pregunta={`¿Registrar a ${nombre} ${apellidos} con ${medicamentos.length} medicamento${medicamentos.length === 1 ? "" : "s"}?`}
+          guardando={guardando}
+          alCancelar={() => setConfirmar(false)}
+          alConfirmar={registrarResidente}
+        >
+          <DatoResumen etiqueta="Residente" valor={`${nombre} ${apellidos}`} />
+          <DatoResumen etiqueta="Fecha de nacimiento" valor={fechaNacimiento} />
+          <DatoResumen etiqueta="Familiar" valor={`${familiarNombre} ${familiarApellidos} · ${familiarTelefono}`} />
+          <DatoResumen etiqueta="Médico" valor={`${medicoNombre} ${medicoApellidos} · ${medicoTelefono}`} />
+          <DatoResumen
+            etiqueta="Medicamentos"
+            valor={medicamentos.map((m) => `${m.nombre} ${m.dosis} (${m.frecuencia.toLowerCase()})`).join(", ")}
+            ancho
+          />
+        </Confirmacion>
+      )}
     </Pagina>
   );
 }

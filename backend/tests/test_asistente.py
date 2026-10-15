@@ -104,6 +104,10 @@ class ClasificadorTest(unittest.TestCase):
         "¿Qué voy a comer hoy?": I.UNAVAILABLE_INFO,
         "¿Qué hay de comer hoy?": I.UNAVAILABLE_INFO,
         "¿Cuál es el menú?": I.UNAVAILABLE_INFO,
+        "¿Qué puedes hacer?": I.HELP,
+        "Oye Luna, ¿en qué me puedes ayudar?": I.HELP,
+        "¿Qué cosas te puedo preguntar?": I.HELP,
+        "¿Para qué sirves?": I.HELP,
     }
 
     def test_cobertura(self):
@@ -470,6 +474,60 @@ class AsistenteTest(unittest.TestCase):
         self.preguntar("¿Para qué sirve el paracetamol?")
         gemini._ejecutor.submit(lambda: None).result()  # espera la escritura en segundo plano
         gemini._guardar_cache_persistente.assert_called_once()
+
+
+    def test_ayuda_es_local_y_no_usa_gemini(self):
+        r = self.preguntar("¿Qué puedes hacer?")
+        self.assertEqual((r["intencion"], r["origen"]), (I.HELP, "local"))
+        self.assertIn("medicamento", r["texto"])
+        self.assertEqual(self.llamadas_api, [])
+        # "¿para qué sirve?" (el medicamento) no se confunde con "¿para qué sirves?" (Luna)
+        self.assertEqual(self.preguntar("¿Para qué sirve el paracetamol?")["intencion"], I.MEDICATION_EXPLANATION)
+
+
+class DeshacerRegistroTest(unittest.TestCase):
+    def setUp(self):
+        from app.services import registros
+        self.registros = registros
+        self.ahora = datetime(2026, 10, 14, 12, 0)
+        self.datos = {"id_enfermero": "enf1", "fecha_hora": (self.ahora - timedelta(minutes=3)).isoformat(),
+                      "medicamento_id": "m1"}
+        self.db = MagicMock()
+        documento = self.db.collection.return_value.document.return_value.collection.return_value.document.return_value
+        documento.get.return_value = MagicMock(exists=True, to_dict=lambda: self.datos)
+        self.documento = documento
+        parche = patch.object(registros, "db", self.db)
+        parche.start()
+        self.addCleanup(parche.stop)
+
+    def deshacer(self, tipo="salud", uid="enf1"):
+        return self.registros.deshacer_registro("res001", tipo, "r1", uid, ahora=self.ahora)
+
+    def test_quien_lo_guardo_puede_deshacerlo_al_momento(self):
+        self.assertEqual(self.deshacer(), {})
+        self.documento.delete.assert_called_once()
+
+    def test_otra_persona_no_puede_deshacerlo(self):
+        with self.assertRaises(self.registros.NoSePuedeDeshacer):
+            self.deshacer(uid="enf2")
+        self.documento.delete.assert_not_called()
+
+    def test_despues_de_unos_minutos_ya_no_se_puede(self):
+        self.datos["fecha_hora"] = (self.ahora - timedelta(minutes=30)).isoformat()
+        with self.assertRaises(self.registros.NoSePuedeDeshacer):
+            self.deshacer()
+        self.documento.delete.assert_not_called()
+
+    def test_deshacer_una_toma_regresa_a_la_toma_anterior(self):
+        anterior = (self.ahora - timedelta(hours=8)).isoformat()
+        self.documento.get.side_effect = [
+            MagicMock(exists=True, to_dict=lambda: self.datos),
+            MagicMock(exists=True, to_dict=lambda: {"frecuencia": "Cada 8 horas"}),
+        ]
+        with patch.object(self.registros, "obtener_ultima_administracion", return_value={"fecha_hora": anterior}):
+            resultado = self.deshacer(tipo="administracion")
+        self.documento.update.assert_called_once_with({"ultima_administracion": anterior})
+        self.assertEqual(resultado["proxima_toma"], self.ahora.isoformat())
 
 
 class CacheResidentesTest(unittest.TestCase):

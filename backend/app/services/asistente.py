@@ -174,6 +174,10 @@ def _dime(c):
     return Respuesta(respuestas.DIME)
 
 
+def _ayuda(c):
+    return Respuesta(respuestas.AYUDA)
+
+
 def _consejo_medico(c):
     return Respuesta(respuestas.CONSEJO_MEDICO, origen=SEGURIDAD)
 
@@ -272,6 +276,7 @@ MANEJADORES = {
     I.REPEAT: _repetir,
     I.NOTHING_ELSE: _nada_mas,
     I.ACKNOWLEDGE: _dime,
+    I.HELP: _ayuda,
     I.MEDICATION_EXPLANATION: _explicar_medicamento,
     I.HEALTH_EXPLANATION: _explicar_salud,
     I.GENERAL_CONVERSATION: _conversacion,

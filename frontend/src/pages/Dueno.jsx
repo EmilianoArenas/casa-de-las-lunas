@@ -27,7 +27,7 @@ function Dueno({cerrarSesion,irARegistroResidente,irAreportes}){
                     </Boton>
                     <Boton onClick={irAreportes} className="shrink-0">
                         <Icono nombre="documento" className="h-5 w-5" />
-                        Reporte
+                        Reportes
                     </Boton>
                 </div>
             </Tarjeta>

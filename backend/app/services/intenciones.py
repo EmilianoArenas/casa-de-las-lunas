@@ -27,6 +27,7 @@ MISSED_DOSE = "MISSED_DOSE"
 REPEAT = "REPEAT"
 NOTHING_ELSE = "NOTHING_ELSE"
 ACKNOWLEDGE = "ACKNOWLEDGE"
+HELP = "HELP"
 GENERAL_CONVERSATION = "GENERAL_CONVERSATION"
 UNKNOWN = "UNKNOWN"
 
@@ -82,6 +83,12 @@ REGLAS = [
     (GET_SUMMARY, [
         r"\b(lee|leeme|dime|repite|repiteme|cuentame)\b.*\b(informacion|datos|resumen)\b",
         r"\bmi (informacion|resumen)\b",
+    ]),
+    # "¿que puedes hacer?": Gemini no sabe que datos tiene Luna, se contesta con una lista fija
+    (HELP, [
+        r"\bque (mas )?(puedes|sabes|podemos) hacer\b", r"\ben que (me )?(puedes|podrias) ayudar\b",
+        r"\bque (cosas )?(te )?(puedo|se puede) (preguntar|pedir)\b", r"\bpara que sirves\b",
+        r"\bcomo (funcionas|te uso|se usa esto)\b", r"\bque (sabes|haces)\b$",
     ]),
     (HEALTH_EXPLANATION, [
         r"\b(explica\w*|que significa|que quiere decir)\b.*\b(salud|estado|signos)\b",

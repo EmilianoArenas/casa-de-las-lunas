@@ -40,6 +40,11 @@ PETICION_AL_PERSONAL = (
 NADA_MAS = "Está bien. Cuando me necesites, solo di: Oye, Luna."
 DIME = "Claro, dime qué necesitas."
 NADA_QUE_REPETIR = "Todavía no te he dicho nada. ¿En qué puedo ayudarte?"
+AYUDA = (
+    "Puedo decirte qué medicamento te toca y a qué hora, para qué sirve cada uno, "
+    "cómo estuviste hoy de salud, tu edad, la fecha y la hora, y platicar contigo un rato. "
+    "Si dices «repíteme», vuelvo a decir lo último, y para terminar di «Oye, Luna, adiós»."
+)
 
 FRASES_LUNA = {
     "pregunta_inicial": PREGUNTA_INICIAL,
@@ -55,7 +60,7 @@ FRASES_LUNA = {
 
 FRASES_FIJAS_ASISTENTE = [
     EMERGENCIA, SINTOMA, CONSEJO_MEDICO, GEMINI_NO_DISPONIBLE, NO_ENTENDI,
-    SESION_EXPIRADA, CAMBIO_DE_RESIDENTE, DOSIS_OLVIDADA, PETICION_AL_PERSONAL, NADA_MAS, DIME,
+    SESION_EXPIRADA, CAMBIO_DE_RESIDENTE, DOSIS_OLVIDADA, PETICION_AL_PERSONAL, NADA_MAS, DIME, AYUDA,
     *FRASES_LUNA.values(),
 ]
 

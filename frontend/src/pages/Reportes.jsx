@@ -1,44 +1,65 @@
-import { useState } from "react";
-import { Boton, Icono, Pagina, Tarjeta } from "../components/ui";
+import { useEffect, useState } from "react";
+import { auth } from "../firebase/config";
+import { Aviso, Boton, Campo, Icono, Pagina, Rejilla, Selector, Tarjeta } from "../components/ui";
+import { API } from "../config";
 import { descargarReporte } from "../servicios/reportes";
+
+function hoyLocal() {
+    const hoy = new Date();
+    hoy.setMinutes(hoy.getMinutes() - hoy.getTimezoneOffset());
+    return hoy.toISOString().slice(0, 10);
+}
 
 function Reportes({ regresar }) {
 
-    const [nombrePaciente, setNombrePaciente] = useState("");
+    const [residentes, setResidentes] = useState([]);
+    const [residenteId, setResidenteId] = useState("");
     const [fechaInicio, setFechaInicio] = useState("");
     const [fechaFin, setFechaFin] = useState("");
-    const [mensaje, setMensaje] = useState("");
+    const [aviso, setAviso] = useState(null);
     const [generando, setGenerando] = useState(false);
 
-    async function generarReporte() {
+    // se elige al residente de una lista: escribir el nombre exacto de memoria fallaba con un acento
+    useEffect(() => {
+        (async () => {
+            try {
+                const usuario = auth.currentUser;
+                if (!usuario) throw new Error("No hay una sesión iniciada.");
+                const respuesta = await fetch(`${API}/residentes`, {
+                    headers: { Authorization: `Bearer ${await usuario.getIdToken()}` },
+                });
+                const datos = await respuesta.json();
+                if (!respuesta.ok) throw new Error(datos.detail || "No se pudo cargar la lista de residentes.");
+                setResidentes(datos.sort((a, b) => `${a.nombre} ${a.apellidos}`.localeCompare(`${b.nombre} ${b.apellidos}`)));
+            } catch (error) {
+                console.error(error);
+                setAviso({ tipo: "error", texto: error.message });
+            }
+        })();
+    }, []);
 
-        if (!nombrePaciente || !fechaInicio || !fechaFin) {
-            setMensaje(
-                "Completa el nombre del paciente y las fechas."
-            );
-            return;
-        }
+    async function generarReporte(e) {
+        e.preventDefault();
 
         if (fechaInicio > fechaFin) {
-            setMensaje(
-                "La fecha inicial no puede ser posterior a la fecha final."
-            );
+            setAviso({ tipo: "error", texto: "La fecha inicial no puede ser posterior a la fecha final." });
             return;
         }
 
+        const residente = residentes.find((r) => r.id === residenteId);
+        const nombre = `${residente.nombre} ${residente.apellidos}`.trim();
+
         setGenerando(true);
-        setMensaje("Generando reporte...");
+        setAviso({ tipo: "info", texto: "Generando reporte..." });
         try {
 
-            await descargarReporte({ nombre: nombrePaciente, fechaInicio, fechaFin });
+            await descargarReporte({ nombre, fechaInicio, fechaFin, residenteId });
 
-            setMensaje(
-                "Reporte generado correctamente."
-            );
+            setAviso({ tipo: "exito", texto: `Reporte de ${nombre} generado correctamente.` });
 
         } catch (error) {
             console.error(error);
-            setMensaje(error.message);
+            setAviso({ tipo: "error", texto: error.message });
         } finally {
             setGenerando(false);
         }
@@ -54,7 +75,7 @@ function Reportes({ regresar }) {
 
             <Tarjeta>
 
-                <div className="flex flex-col gap-6">
+                <form onSubmit={generarReporte} className="flex flex-col gap-6">
 
                     {/* ENCABEZADO */}
 
@@ -78,116 +99,74 @@ function Reportes({ regresar }) {
 
                     </div>
 
+                    <Selector
+                        etiqueta="Residente"
+                        value={residenteId}
+                        onChange={(e) => setResidenteId(e.target.value)}
+                        required
+                    >
+                        <option value="">Selecciona un residente</option>
+                        {residentes.map((residente) => (
+                            <option key={residente.id} value={residente.id}>
+                                {residente.nombre} {residente.apellidos}
+                            </option>
+                        ))}
+                    </Selector>
 
-                    {/* FORMULARIO */}
+                    <Rejilla>
+                        <Campo
+                            etiqueta="Fecha inicial"
+                            type="date"
+                            max={hoyLocal()}
+                            value={fechaInicio}
+                            onChange={(e) => setFechaInicio(e.target.value)}
+                            required
+                        />
 
-                    <div className="flex flex-col gap-5">
+                        <Campo
+                            etiqueta="Fecha final"
+                            type="date"
+                            min={fechaInicio || undefined}
+                            max={hoyLocal()}
+                            value={fechaFin}
+                            onChange={(e) => setFechaFin(e.target.value)}
+                            required
+                        />
+                    </Rejilla>
 
-                        {/* PACIENTE */}
+                    {/* INFORMACIÓN */}
 
-                        <div className="flex flex-col gap-2">
+                    <div className="rounded-xl border border-fondo/10 bg-fondo/5 p-4">
 
-                            <label className="font-semibold">
-                                Nombre del paciente
-                            </label>
+                        <p className="text-sm text-fondo/70">
+                            Si seleccionas un solo día, se descargará
+                            un archivo PDF. Si seleccionas un periodo
+                            de varios días, se generará un archivo ZIP
+                            con un PDF por cada día.
+                        </p>
 
-                            <input
-                                type="text"
-                                value={nombrePaciente}
-                                onChange={(e) =>
-                                    setNombrePaciente(e.target.value)
-                                }
-                                placeholder="Ejemplo: Maria Navarro"
-                                className="w-full rounded-xl border border-fondo/20 bg-white px-4 py-3 text-base  text-gray-800 placeholder:text-gray-500  outline-none transition focus:border-fondo/50 focus:ring-2 focus:ring-fondo/10"
+                    </div>
+
+                    <Aviso {...aviso} />
+
+                    {/* BOTÓN */}
+                    <div className="flex justify-end">
+                        <Boton type="submit" disabled={generando}>
+                            <Icono
+                                nombre="documento"
+                                className="h-5 w-5"
                             />
 
-                        </div>
+                            {generando
+                                ? "Generando...": "Generar reporte"
+                            }
 
-
-                        {/* FECHAS */}
-
-                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-
-                            <div className="flex flex-col gap-2">
-
-                                <label className="font-semibold">
-                                    Fecha inicial
-                                </label>
-
-                                <input
-                                    type="date"
-                                    value={fechaInicio}
-                                    onChange={(e) =>
-                                        setFechaInicio(e.target.value)
-                                    }
-                                    className="w-full rounded-xl border border-fondo/20 bg-white px-4 py-3  text-gray-800 placeholder:text-gray-500  text-base outline-none transition focus:border-fondo/50 focus:ring-2 focus:ring-fondo/10"
-                                />
-
-                            </div>
-
-
-                            <div className="flex flex-col gap-2">
-
-                                <label className="font-semibold">
-                                    Fecha final
-                                </label>
-
-                                <input
-                                    type="date"
-                                    value={fechaFin}
-                                    onChange={(e) =>
-                                        setFechaFin(e.target.value)
-                                    }
-                                    className="w-full rounded-xl border border-fondo/20 bg-white px-4 py-3 text  text-gray-800 placeholder:text-gray-500 -base outline-none transition focus:border-fondo/50 focus:ring-2 focus:ring-fondo/10"
-                                />
-
-                            </div>
-
-                        </div>
-
-
-                        {/* INFORMACIÓN */}
-
-                        <div className="rounded-xl border border-fondo/10 bg-fondo/5 p-4">
-
-                            <p className="text-sm text-fondo/70">
-                                Si seleccionas un solo día, se descargará
-                                un archivo PDF. Si seleccionas un periodo
-                                de varios días, se generará un archivo ZIP
-                                con un PDF por cada día.
-                            </p>
-
-                        </div>
-
-
-                        {/* MENSAJE */}
-
-                        {mensaje && (
-
-                            <div className="rounded-xl border border-fondo/10 bg-fondo/5 p-4">
-                                <p className="text-fondo/80">{mensaje}</p>
-                            </div>
-
-                        )}
-                        {/* BOTÓN */}
-                        <div className="flex justify-end">
-                            <Boton
-                                onClick={generarReporte}disabled={generando}>
-                                <Icono
-                                    nombre="documento"
-                                    className="h-5 w-5"
-                                />
-
-                                {generando
-                                    ? "Generando...": "Generar reporte"
-                                }
-
-                            </Boton>
-                        </div>
+                        </Boton>
                     </div>
-                </div>
+                </form>
             </Tarjeta>
         </Pagina>
     );
 }
+
 export default Reportes;

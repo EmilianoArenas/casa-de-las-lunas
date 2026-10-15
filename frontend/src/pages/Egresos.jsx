@@ -1,26 +1,30 @@
 import { useState } from "react";
 import { auth } from "../firebase/config";
-import {Aviso,Boton,Campo,Formulario,Pagina,Selector,Tarjeta} from "../components/ui";
+import { Aviso, Boton, Campo, Confirmacion, DatoResumen, Formulario, Pagina, Selector, Tarjeta } from "../components/ui";
 import { API } from "../config";
+import { deshacerRegistro } from "../servicios/registros";
+
+const VACIO = { orina: "", heces: "", vomito: "", turno: "" };
 
 function Egresos({ residenteId, regresar }) {
-    const [orina, setOrina] = useState("");
-    const [heces, setHeces] = useState("");
-    const [vomito, setVomito] = useState("");
-    const [turno, setTurno] = useState("");
+    const [datos, setDatos] = useState(VACIO);
     const [egresosConfirmar, setEgresosConfirmar] = useState(false);
-    const [mensaje, setMensaje] = useState("");
+    const [aviso, setAviso] = useState(null);
     const [guardando, setGuardando] = useState(false);
 
+    function cambiar(campo) {
+        return (e) => setDatos((anteriores) => ({ ...anteriores, [campo]: e.target.value }));
+    }
+
     async function registrarEgresos() {
-        setMensaje("");
+        setAviso(null);
         setGuardando(true);
 
         try {
             const usuario = auth.currentUser;
 
             if (!usuario) {
-                setMensaje("No hay una sesión iniciada.");
+                setAviso({ tipo: "error", texto: "No hay una sesión iniciada." });
                 return;
             }
 
@@ -34,35 +38,42 @@ function Egresos({ residenteId, regresar }) {
                         "Content-Type": "application/json",
                         "Authorization": `Bearer ${token}`
                     },
-                    body: JSON.stringify({
-                        orina,
-                        heces,
-                        vomito,
-                        turno
-                    })
+                    body: JSON.stringify(datos)
                 }
             );
 
-            const datos = await respuesta.json();
+            const resultado = await respuesta.json();
 
             if (!respuesta.ok) {
                 throw new Error(
-                    datos.detail || "Error al registrar los egresos."
+                    resultado.detail || "Error al registrar los egresos."
                 );
             }
 
-            setMensaje("Datos de egresos registrados correctamente.");
-
-            setOrina("");
-            setHeces("");
-            setVomito("");
-            setTurno("");
+            const guardados = datos;
+            setDatos(VACIO);
+            setAviso({
+                tipo: "exito",
+                texto: "Datos de egresos registrados correctamente.",
+                accion: { texto: "Deshacer", alPulsar: () => deshacer(resultado.egresos_id, guardados) },
+            });
 
         } catch (error) {
             console.error(error);
-            setMensaje(error.message);
+            setAviso({ tipo: "error", texto: error.message });
         } finally {
             setGuardando(false);
+            setEgresosConfirmar(false);
+        }
+    }
+
+    async function deshacer(egresosId, guardados) {
+        try {
+            await deshacerRegistro(residenteId, "egresos", egresosId);
+            setDatos(guardados);
+            setAviso({ tipo: "info", texto: "Se deshizo el registro. Corrige los datos y vuelve a guardarlos." });
+        } catch (error) {
+            setAviso({ tipo: "error", texto: error.message });
         }
     }
 
@@ -76,7 +87,7 @@ function Egresos({ residenteId, regresar }) {
                 <Formulario
                     onSubmit={(e) => {
                         e.preventDefault();
-                        setMensaje("");
+                        setAviso(null);
                         setEgresosConfirmar(true);
                     }}
                 >
@@ -84,8 +95,8 @@ function Egresos({ residenteId, regresar }) {
                         etiqueta="Orina"
                         type="text"
                         placeholder="Cantidad o descripción"
-                        value={orina}
-                        onChange={(e) => setOrina(e.target.value)}
+                        value={datos.orina}
+                        onChange={cambiar("orina")}
                         required
                     />
 
@@ -93,8 +104,8 @@ function Egresos({ residenteId, regresar }) {
                         etiqueta="Heces"
                         type="text"
                         placeholder="Cantidad o descripción"
-                        value={heces}
-                        onChange={(e) => setHeces(e.target.value)}
+                        value={datos.heces}
+                        onChange={cambiar("heces")}
                         required
                     />
 
@@ -102,15 +113,15 @@ function Egresos({ residenteId, regresar }) {
                         etiqueta="Vómito"
                         type="text"
                         placeholder="Cantidad o descripción"
-                        value={vomito}
-                        onChange={(e) => setVomito(e.target.value)}
+                        value={datos.vomito}
+                        onChange={cambiar("vomito")}
                         required
                     />
 
                     <Selector
                         etiqueta="Turno"
-                        value={turno}
-                        onChange={(e) => setTurno(e.target.value)}
+                        value={datos.turno}
+                        onChange={cambiar("turno")}
                         required
                     >
                         <option value="">Selecciona el turno</option>
@@ -119,7 +130,7 @@ function Egresos({ residenteId, regresar }) {
                         <option value="Nocturno">Nocturno</option>
                     </Selector>
 
-                    {mensaje && <Aviso>{mensaje}</Aviso>}
+                    <Aviso {...aviso} />
 
                     <Boton type="submit">
                         Revisar egresos
@@ -128,84 +139,18 @@ function Egresos({ residenteId, regresar }) {
             </Tarjeta>
 
             {egresosConfirmar && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
-                    <div
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="titulo-egresos"
-                        className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
-                    >
-                        <h2
-                            id="titulo-egresos"
-                            className="text-xl font-bold text-gray-800"
-                        >
-                            Confirmar egresos
-                        </h2>
-
-                        <p className="mt-2 text-gray-600">
-                            Revisa la información antes de guardarla.
-                        </p>
-
-                        <div className="mt-5 flex flex-col gap-3">
-                            <div className="rounded-lg bg-gray-50 p-3">
-                                <p className="text-sm text-gray-500">Orina</p>
-                                <p className="mt-1 break-words font-semibold text-gray-800">
-                                    {orina}
-                                </p>
-                            </div>
-
-                            <div className="rounded-lg bg-gray-50 p-3">
-                                <p className="text-sm text-gray-500">Heces</p>
-                                <p className="mt-1 break-words font-semibold text-gray-800">
-                                    {heces}
-                                </p>
-                            </div>
-
-                            <div className="rounded-lg bg-gray-50 p-3">
-                                <p className="text-sm text-gray-500">Vómito</p>
-                                <p className="mt-1 break-words font-semibold text-gray-800">
-                                    {vomito}
-                                </p>
-                            </div>
-
-                            <div className="rounded-lg bg-gray-50 p-3">
-                                <p className="text-sm text-gray-500">Turno</p>
-                                <p className="mt-1 font-semibold text-gray-800">
-                                    {turno}
-                                </p>
-                            </div>
-                        </div>
-
-                        <p className="mt-4 text-sm text-gray-600">
-                            ¿Confirmas que estos datos de egresos son correctos?
-                        </p>
-
-                        <div className="mt-6 flex flex-wrap justify-end gap-3">
-                            <button
-                                type="button"
-                                onClick={() => setEgresosConfirmar(false)}
-                                disabled={guardando}
-                                className="rounded-xl border border-gray-300 px-5 py-2 text-gray-700 hover:bg-gray-100 disabled:opacity-50"
-                            >
-                                Corregir
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={async () => {
-                                    setEgresosConfirmar(false);
-                                    await registrarEgresos();
-                                }}
-                                disabled={guardando}
-                                className="rounded-xl bg-blue-700 px-5 py-2 font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-                            >
-                                {guardando
-                                    ? "Guardando..."
-                                    : "Confirmar y guardar"}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <Confirmacion
+                    titulo="Confirmar egresos"
+                    pregunta="¿Confirmas que estos datos de egresos son correctos?"
+                    guardando={guardando}
+                    alCancelar={() => setEgresosConfirmar(false)}
+                    alConfirmar={registrarEgresos}
+                >
+                    <DatoResumen etiqueta="Orina" valor={datos.orina} />
+                    <DatoResumen etiqueta="Heces" valor={datos.heces} />
+                    <DatoResumen etiqueta="Vómito" valor={datos.vomito} />
+                    <DatoResumen etiqueta="Turno" valor={datos.turno} />
+                </Confirmacion>
             )}
         </Pagina>
     );

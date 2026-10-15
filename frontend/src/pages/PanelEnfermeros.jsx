@@ -52,7 +52,7 @@ function Principal({ cerrarSesion ,irADatosSalud,irAEgresos,irAComidas,irAMedica
             ancho="max-w-5xl"
             accion={{ texto: "Cerrar sesión", icono: "salir", alPulsar: cerrarSesion }}
         >
-            {mensaje && <div className="mb-6"><Aviso>{mensaje}</Aviso></div>}
+            {mensaje && <div className="mb-6"><Aviso tipo="error">{mensaje}</Aviso></div>}
 
             <div className="grid gap-6 md:grid-cols-2">
                 {residentes.map((residente, index) => (

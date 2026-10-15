@@ -105,7 +105,7 @@ function DatosResidente({ residenteId, regresar }) {
     if (!residente) {
         return (
             <Pagina ancho="max-w-4xl" accion={{ texto: "Regresar", alPulsar: regresar }}>
-                {mensaje && <Aviso>{mensaje}</Aviso>}
+                {mensaje && <Aviso tipo="error">{mensaje}</Aviso>}
                 {!mensaje && <p className="text-lg text-contenedor/70">Cargando datos del residente...</p>}
             </Pagina>
         );
@@ -159,7 +159,7 @@ function DatosResidente({ residenteId, regresar }) {
                     </label>
                 </div>
 
-                {mensaje && <Aviso>{mensaje}</Aviso>}
+                {mensaje && <Aviso tipo="error">{mensaje}</Aviso>}
                 {cargando && (<p className="text-lg text-contenedor/70">Cargando información del día...</p>)}
 
                 {resumen && !cargando && (
