@@ -223,6 +223,7 @@ class AsistenteTest(unittest.TestCase):
         self.contexto = {}
         self.sesion_vigente = True
         self.llamadas_api = []
+        self.modelos_usados = []
 
         def obtener_sesion(_):
             if not self.sesion_vigente:
@@ -232,8 +233,9 @@ class AsistenteTest(unittest.TestCase):
         def guardar_contexto(_, contexto):
             self.contexto = contexto
 
-        def llamar_api(clave, instrucciones, turnos):
+        def llamar_api(clave, instrucciones, turnos, modelo):
             self.llamadas_api.append((instrucciones, turnos))
+            self.modelos_usados.append(modelo)
             respuesta = MagicMock(status_code=200, ok=True)
             respuesta.json.return_value = {"candidates": [{"content": {"parts": [{"text": "**Respuesta** de Gemini."}]}}]}
             return respuesta
@@ -250,6 +252,8 @@ class AsistenteTest(unittest.TestCase):
             patch.object(asistente.metricas, "registrar"),
             patch.object(gemini.cuota_gemini, "reservar", self.cuota),
             patch.object(gemini, "_llamar_api", side_effect=llamar_api),
+            patch.object(gemini, "_leer_cache_persistente", return_value=None),
+            patch.object(gemini, "_guardar_cache_persistente"),
             patch.object(config, "gemini_api_key", return_value="clave-de-prueba"),
         ]
         for parche in parches:
@@ -409,6 +413,92 @@ class AsistenteTest(unittest.TestCase):
         enviado = str(self.llamadas_api[-1])
         self.assertIn("Cuéntame un chiste.", enviado)
         self.assertNotIn("Losartán", enviado)
+
+    def test_gemini_saturado_reintenta_con_el_modelo_de_respaldo(self):
+        exito = MagicMock(status_code=200, ok=True)
+        exito.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Hola desde el respaldo."}]}}]}
+        saturado = MagicMock(status_code=503, ok=False)
+        saturado.json.return_value = {"error": {"message": "high demand"}}
+        modelos = []
+
+        def llamar_api(clave, instrucciones, turnos, modelo):
+            modelos.append(modelo)
+            return saturado if modelo == config.GEMINI_MODEL else exito
+
+        with patch.object(gemini, "_llamar_api", side_effect=llamar_api):
+            r = self.preguntar("Cuéntame un chiste.")
+        self.assertEqual(r["texto"], "Hola desde el respaldo.")
+        self.assertEqual(modelos, [config.GEMINI_MODEL, config.GEMINI_MODEL_RESPALDO])
+        self.assertEqual(self.cuota.call_count, 1)  # los dos intentos cuentan como una sola pregunta
+
+    def test_gemini_lento_lanza_un_segundo_intento_y_usa_el_primero_en_llegar(self):
+        import threading
+        import time
+        primero_liberado = threading.Event()
+        exito = MagicMock(status_code=200, ok=True)
+        exito.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Respuesta rápida."}]}}]}
+        llamadas = []
+
+        def llamar_api(clave, instrucciones, turnos, modelo):
+            llamadas.append(modelo)
+            if len(llamadas) == 1:
+                primero_liberado.wait(2)  # el primer intento se queda colgado
+            return exito
+
+        with patch.object(config, "GEMINI_SEGUNDO_INTENTO_SECONDS", 0.05), \
+                patch.object(gemini, "_llamar_api", side_effect=llamar_api):
+            inicio = time.monotonic()
+            r = self.preguntar("Cuéntame un chiste.")
+            primero_liberado.set()
+        self.assertEqual(r["texto"], "Respuesta rápida.")
+        self.assertLess(time.monotonic() - inicio, 1)
+        self.assertEqual(llamadas, [config.GEMINI_MODEL, config.GEMINI_MODEL])
+
+    def test_rate_limit_no_reintenta(self):
+        with patch.object(gemini, "_llamar_api", return_value=MagicMock(status_code=429, ok=False)) as api:
+            self.preguntar("Cuéntame un chiste.")
+        self.assertEqual(api.call_count, 1)
+
+    def test_explicacion_guardada_en_firestore_no_llama_a_gemini(self):
+        with patch.object(gemini, "_leer_cache_persistente", return_value="Sirve para el dolor."):
+            r = self.preguntar("¿Para qué sirve el paracetamol?")
+        self.assertEqual((r["origen"], r["texto"]), ("cache", "Sirve para el dolor."))
+        self.assertEqual(self.llamadas_api, [])
+        self.cuota.assert_not_called()
+
+    def test_explicacion_nueva_se_guarda_en_firestore(self):
+        self.preguntar("¿Para qué sirve el paracetamol?")
+        gemini._ejecutor.submit(lambda: None).result()  # espera la escritura en segundo plano
+        gemini._guardar_cache_persistente.assert_called_once()
+
+
+class CacheResidentesTest(unittest.TestCase):
+    def setUp(self):
+        from app.services import portada
+        self.portada = portada
+        self.lecturas = []
+
+        def leer():
+            self.lecturas.append(1)
+            return [({"maria"}, {"id": f"res{len(self.lecturas)}", "nombre": "María"})]
+
+        parche = patch.object(portada, "_leer_residentes", side_effect=leer)
+        parche.start()
+        self.addCleanup(parche.stop)
+        portada._residentes_cache.update(leido=0.0, lista=[], recargando=False)
+
+    def test_lista_vencida_responde_al_instante_y_se_recarga_aparte(self):
+        import threading
+        p = self.portada
+        self.assertEqual(p._residentes()[0][1]["id"], "res1")  # primera vez: se lee y se espera
+        p._residentes_cache["leido"] -= p.RESIDENTES_VIGENCIA + 1
+
+        hilos_antes = set(threading.enumerate())
+        self.assertEqual(p._residentes()[0][1]["id"], "res1")  # vencida: responde con la anterior
+        for hilo in set(threading.enumerate()) - hilos_antes:
+            hilo.join(2)
+        self.assertEqual(p._residentes()[0][1]["id"], "res2")
+        self.assertEqual(len(self.lecturas), 2)
 
 
 if __name__ == "__main__":
