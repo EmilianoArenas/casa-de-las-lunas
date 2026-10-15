@@ -6,6 +6,24 @@ import {
 import { API } from "../config";
 import { deshacerRegistro } from "../servicios/registros";
 
+function hoyLocal() {
+    const hoy = new Date();
+    hoy.setMinutes(hoy.getMinutes() - hoy.getTimezoneOffset());
+    return hoy.toISOString().slice(0, 10);
+}
+
+// el mismo criterio que usa Luna (backend/app/services/medicacion.py): un tratamiento
+// suspendido o con la fecha de termino vencida ya no cuenta como activo
+function motivoInactivo(medicamento) {
+    const estado = (medicamento.estado || "").toLowerCase();
+    if (estado && !estado.startsWith("activ")) return `Este medicamento está ${estado}.`;
+    const termino = (medicamento.fecha_termino || "").slice(0, 10);
+    if (termino && termino < hoyLocal()) {
+        return `El tratamiento terminó el ${termino}. Ya no se administra y Luna no se lo recuerda al residente.`;
+    }
+    return null;
+}
+
 function Medicamentos({ residenteId, regresar }) {
 
     const [medicamentos, setMedicamentos] = useState([]);
@@ -142,6 +160,9 @@ function Medicamentos({ residenteId, regresar }) {
         }
     }
 
+    const activos = medicamentos.filter((medicamento) => !motivoInactivo(medicamento));
+    const terminados = medicamentos.filter((medicamento) => motivoInactivo(medicamento));
+
     return (
         <Pagina
             titulo="💊 Medicamentos"
@@ -154,11 +175,11 @@ function Medicamentos({ residenteId, regresar }) {
                 )}
                 {mensaje && <Aviso tipo="error">{mensaje}</Aviso>}
 
-                {!cargando && !mensaje && medicamentos.length === 0 && (
-                    <p className="text-lg text-contenedor/70">Este residente no tiene medicamentos registrados.</p>
+                {!cargando && !mensaje && activos.length === 0 && (
+                    <p className="text-lg text-contenedor/70">Este residente no tiene medicamentos activos.</p>
                 )}
 
-                {medicamentos.map((medicamento, index) => (
+                {activos.map((medicamento, index) => (
                     <Tarjeta
                         key={medicamento.id}
                         titulo={medicamento.nombre}
@@ -218,6 +239,23 @@ function Medicamentos({ residenteId, regresar }) {
                                 {guardando[medicamento.id] ? "Guardando..." : "Registrar administración"}
                             </Boton>
                         </div>
+                    </Tarjeta>
+                ))}
+
+                {/* historial: ya no se administran y Luna tampoco los recuerda */}
+                {terminados.length > 0 && (
+                    <h2 className="mt-4 font-titulo text-2xl font-bold text-contenedor">Tratamientos terminados</h2>
+                )}
+                {terminados.map((medicamento) => (
+                    <Tarjeta key={medicamento.id} titulo={medicamento.nombre} icono="reloj" className="opacity-80">
+                        <Rejilla className="md:grid-cols-3">
+                            <Dato etiqueta="Dosis">{medicamento.dosis}</Dato>
+                            <Dato etiqueta="Frecuencia">{medicamento.frecuencia}</Dato>
+                            <Dato etiqueta="Fecha de término">{medicamento.fecha_termino || "Sin fecha de término"}</Dato>
+                        </Rejilla>
+                        <p role="status" className="mt-6 rounded-xl bg-amber-400 px-4 py-3 text-lg font-semibold text-contenedor">
+                            ⚠ {motivoInactivo(medicamento)}
+                        </p>
                     </Tarjeta>
                 ))}
             </div>

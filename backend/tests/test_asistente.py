@@ -530,6 +530,39 @@ class DeshacerRegistroTest(unittest.TestCase):
         self.assertEqual(resultado["proxima_toma"], self.ahora.isoformat())
 
 
+class MedicamentoTerminadoTest(unittest.TestCase):
+    def test_la_tarjeta_y_luna_ignoran_un_tratamiento_terminado(self):
+        # caso real: la tarjeta mostraba Paracetamol y Luna decia que no habia medicamentos
+        from app.services import medicacion, portada
+        ayer = (datetime.now() - timedelta(days=4)).date().isoformat()
+        terminado = {"id": "m1", "nombre": "Paracetamol", "dosis": "500 mg", "frecuencia": "Cada 8 horas",
+                     "estado": "Activo", "fecha_termino": ayer,
+                     "proxima_toma": (datetime.now() + timedelta(hours=2)).isoformat()}
+        with patch.object(medicacion, "obtener_medicamentos", return_value=[terminado]):
+            self.assertEqual(portada.calcular_proxima_medicacion("res001")["medicamento"], None)
+            self.assertEqual(medicacion.medicamentos_activos("res001"), [])
+        vigente = {**terminado, "fecha_termino": None}
+        with patch.object(medicacion, "obtener_medicamentos", return_value=[vigente]):
+            self.assertEqual(portada.calcular_proxima_medicacion("res001")["medicamento"], "Paracetamol")
+
+
+class TarjetaYLunaCoincidenTest(unittest.TestCase):
+    def test_bienvenida_no_anuncia_como_pendiente_una_toma_atrasada(self):
+        from app.services.dictado import construir_texto
+        pasada = (datetime.now() - timedelta(hours=2)).isoformat()
+        texto = construir_texto(MARIA, {"medicamento": "Losartán", "dosis": "50 mg", "proxima_toma": pasada}, "normal")
+        self.assertIn("estaba programada", texto)
+        self.assertIn("Avísale a tu enfermero", texto)
+        self.assertNotIn("Tu próxima medicina", texto)
+
+    def test_cada_respuesta_trae_las_tarjetas_actuales(self):
+        from app.services import portada
+        proxima = {"medicamento": "Paracetamol", "dosis": "500 mg", "proxima_toma": "2026-10-15T08:00:00"}
+        with patch.object(asistente.sesiones, "obtener_sesion", return_value={"resident_id": "res001", "contexto": {}}),                 patch.object(asistente.sesiones, "guardar_contexto"),                 patch.object(asistente, "obtener_residente_publico", return_value=dict(MARIA)),                 patch.object(asistente, "nombres_de_residentes", return_value=NOMBRES),                 patch.object(asistente, "calcular_proxima_medicacion", return_value=proxima),                 patch.object(asistente, "obtener_estado_del_dia", return_value="atencion"),                 patch.object(asistente.metricas, "registrar"):
+            r = asistente.responder("sesion", "¿Cuántos años tengo?")
+        self.assertEqual(r["tarjetas"], {"proxima_medicacion": proxima, "estado": "atencion"})
+
+
 class CacheResidentesTest(unittest.TestCase):
     def setUp(self):
         from app.services import portada

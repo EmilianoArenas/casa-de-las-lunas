@@ -13,6 +13,11 @@ def en_paralelo(*funciones):
     return [futuro.result() for futuro in futuros]
 
 
+def en_segundo_plano(funcion):
+    """Empieza la consulta ya y devuelve un futuro: su .result() se pide cuando hace falta."""
+    return _ejecutor.submit(funcion)
+
+
 def dia_siguiente(fecha):
     return (date.fromisoformat(fecha) + timedelta(days=1)).isoformat()
 

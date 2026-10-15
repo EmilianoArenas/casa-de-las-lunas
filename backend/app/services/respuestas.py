@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 
 from app.services.dictado import (
-    MENSAJES_ESTADO, calcular_edad, dosis_hablada, fecha_hablada, gustos_hablado, hora_hablada,
+    MENSAJES_ESTADO, calcular_edad, cuando_hablado, dosis_hablada, fecha_hablada, gustos_hablado, hora_hablada,
 )
 
 EMERGENCIA = (
@@ -39,6 +39,11 @@ PETICION_AL_PERSONAL = (
 )
 NADA_MAS = "Está bien. Cuando me necesites, solo di: Oye, Luna."
 DIME = "Claro, dime qué necesitas."
+# tambien cuando el tratamiento ya termino (fecha de termino vencida o estado distinto de activo)
+SIN_MEDICAMENTOS_ACTIVOS = (
+    "No tengo medicamentos activos registrados para ti en este momento. "
+    "Si te siguen dando alguno, pregúntale a tu enfermero."
+)
 NADA_QUE_REPETIR = "Todavía no te he dicho nada. ¿En qué puedo ayudarte?"
 AYUDA = (
     "Puedo decirte qué medicamento te toca y a qué hora, para qué sirve cada uno, "
@@ -69,14 +74,6 @@ def _lista_hablada(elementos):
     if len(elementos) == 1:
         return elementos[0]
     return ", ".join(elementos[:-1]) + " y " + elementos[-1]
-
-
-def cuando_hablado(momento, ahora):
-    if momento.date() == ahora.date():
-        return f"a {hora_hablada(momento)}"
-    if (momento.date() - ahora.date()).days == 1:
-        return f"mañana a {hora_hablada(momento)}"
-    return f"el {fecha_hablada(momento)} a {hora_hablada(momento)}"
 
 
 def _medicina_con_dosis(medicamento):
@@ -119,7 +116,7 @@ def estado_salud(estado):
 
 def lista_medicamentos(medicamentos):
     if not medicamentos:
-        return "No tengo medicamentos registrados para ti. Pregúntale a tu enfermero."
+        return SIN_MEDICAMENTOS_ACTIVOS
     descripciones = []
     for medicamento in medicamentos:
         texto = _medicina_con_dosis(medicamento)
@@ -203,7 +200,7 @@ def otra_persona(residente):
 
 def cual_medicamento(medicamentos):
     if not medicamentos:
-        return "No tengo medicamentos registrados para ti. Pregúntale a tu enfermero."
+        return SIN_MEDICAMENTOS_ACTIVOS
     return f"¿De cuál medicamento quieres saber? Tomas {_lista_hablada([m['nombre'] for m in medicamentos])}."
 
 

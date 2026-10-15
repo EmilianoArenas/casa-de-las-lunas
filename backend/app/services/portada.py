@@ -4,7 +4,7 @@ import time
 import unicodedata
 
 from app.firebase.connection import db
-from app.services.administracion_medicamentos import (fecha_ultima_administracion, calcular_proxima_toma)
+from app.services import medicacion
 from app.services.consultas import en_paralelo
 from app.services.estado_dia import obtener_estado_del_dia
 
@@ -111,30 +111,15 @@ def obtener_residente_publico(residente_id):
 
 
 def calcular_proxima_medicacion(residente_id):
-    medicamentos = (db.collection("residentes").document(residente_id).collection("medicamentos").stream())
-
-    mejor_medicamento = None
-    mejor_fecha = None
-
-    for medicamento in medicamentos:
-        datos = medicamento.to_dict()
-
-        proxima_toma = calcular_proxima_toma(datos, fecha_ultima_administracion(medicamento))
-        if proxima_toma is None:
-            continue
-
-        if mejor_fecha is None or proxima_toma < mejor_fecha:
-            mejor_fecha = proxima_toma
-            mejor_medicamento = {
-                "medicamento": datos.get("nombre"),
-                "dosis": datos.get("dosis"),
-                "proxima_toma": proxima_toma.isoformat()
-            }
-
-    return mejor_medicamento or {
-        "medicamento": None,
-        "dosis": None,
-        "proxima_toma": None
+    # los mismos medicamentos activos que usa Luna: la tarjeta, el resumen hablado y las respuestas
+    # no pueden contradecirse (antes la tarjeta mostraba tratamientos ya terminados)
+    siguiente = medicacion.proxima(medicacion.medicamentos_activos(residente_id))
+    if siguiente is None:
+        return {"medicamento": None, "dosis": None, "proxima_toma": None}
+    return {
+        "medicamento": siguiente.get("nombre"),
+        "dosis": siguiente.get("dosis"),
+        "proxima_toma": siguiente["proxima_toma"].isoformat(),
     }
 
 
