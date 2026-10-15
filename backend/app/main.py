@@ -20,11 +20,16 @@ from app.firebase.connection import db
 from app.services.dictado import FRASES_FIJAS
 from app.services.respuestas import FRASES_FIJAS_ASISTENTE
 from app.services.voz import iniciar_voz
+from app.services import gemini
+from app.services.portada import precargar_residentes
 
 
 @asynccontextmanager
 async def lifespan(app):
     iniciar_voz(FRASES_FIJAS + FRASES_FIJAS_ASISTENTE)
+    # la primera pregunta no espera a abrir la conexion con Gemini ni a leer los residentes
+    gemini.iniciar()
+    precargar_residentes()
     yield
 
 class QuitarPrefijoApi:

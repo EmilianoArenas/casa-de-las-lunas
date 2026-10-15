@@ -100,7 +100,7 @@ datos locales (Firestore) **o** Gemini → Google TTS → audio.
 | `services/sesiones.py` | Sesiones y memoria corta |
 | `services/medicacion.py` | Consultas de medicamentos |
 | `services/respuestas.py` | Textos locales y mensajes de seguridad |
-| `services/gemini.py` | **Única** capa que llama a Gemini |
+| `services/gemini.py` | **Única** capa que llama a Gemini (conexión reutilizada, segundo intento, caché `cache_gemini` en Firestore) |
 | `services/cuota_gemini.py` | Límite diario (`uso_gemini` en Firestore) |
 | `services/metricas.py` | Contadores (`metricas_asistente` en Firestore) |
 | `services/voz.py` | Google TTS (sin cambios) |
@@ -110,8 +110,10 @@ datos locales (Firestore) **o** Gemini → Google TTS → audio.
 | Variable | Por defecto | Uso |
 |---|---|---|
 | `GEMINI_API_KEY` | — | Clave de Gemini (en local también `credentials/gemini-api-key.txt`) |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Modelo (`gemini-2.5-flash` ya no está disponible para cuentas nuevas) |
-| `GEMINI_TIMEOUT_SECONDS` | `12` | Tiempo máximo por llamada |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Modelo principal (~0.9 s por respuesta; `gemini-3.5-flash-lite` tardaba ~4.7 s y fallaba por saturación) |
+| `GEMINI_MODEL_RESPALDO` | `gemini-3.5-flash-lite` | Modelo del segundo intento cuando el principal responde 500/503 o no responde |
+| `GEMINI_TIMEOUT_SECONDS` | `8` | Tiempo máximo por llamada |
+| `GEMINI_SEGUNDO_INTENTO_SECONDS` | `2.5` | Si el principal no ha respondido en este tiempo, se lanza un segundo intento en paralelo y se usa la primera respuesta |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `1024` | Límite de la respuesta |
 | `MAX_GEMINI_REQUESTS_PER_DAY` | `300` | Cuota diaria total |
 | `MAX_GEMINI_REQUESTS_PER_RESIDENT_PER_DAY` | `30` | Cuota diaria por residente |

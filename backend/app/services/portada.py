@@ -36,7 +36,7 @@ def datos_publicos(residente_id, datos):
 
 
 RESIDENTES_VIGENCIA = 60
-_residentes_cache = {"leido": 0.0, "lista": []}
+_residentes_cache = {"leido": 0.0, "lista": [], "recargando": False}
 _residentes_bloqueo = threading.Lock()
 
 
@@ -51,12 +51,32 @@ def _leer_residentes():
     return lista
 
 
+def _recargar_en_segundo_plano():
+    try:
+        lista = _leer_residentes()
+        with _residentes_bloqueo:
+            _residentes_cache.update(lista=lista, leido=time.monotonic())
+    except Exception as e:
+        print("NO SE PUDO RECARGAR LA LISTA DE RESIDENTES:", repr(e))
+    finally:
+        _residentes_cache["recargando"] = False
+
+
 def _residentes(forzar=False):
     # leer toda la coleccion en cada intento hacia lenta la identificacion por voz
     with _residentes_bloqueo:
-        if forzar or time.monotonic() - _residentes_cache["leido"] > RESIDENTES_VIGENCIA:
+        if forzar or not _residentes_cache["leido"]:
             _residentes_cache.update(lista=_leer_residentes(), leido=time.monotonic())
+        elif (time.monotonic() - _residentes_cache["leido"] > RESIDENTES_VIGENCIA
+              and not _residentes_cache["recargando"]):
+            # vencida: se responde con la lista anterior y se actualiza sin hacer esperar a nadie
+            _residentes_cache["recargando"] = True
+            threading.Thread(target=_recargar_en_segundo_plano, daemon=True).start()
         return _residentes_cache["lista"]
+
+
+def precargar_residentes():
+    threading.Thread(target=_residentes, daemon=True).start()
 
 
 def residentes_publicos(forzar=False):
