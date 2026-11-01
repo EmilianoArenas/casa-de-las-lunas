@@ -1,6 +1,6 @@
 # La Casa de las Lunas: Proyecto IHM
 
-- **En producción:** https://amraam.xyz (Firebase Hosting + Cloud Run)
+- **En producción:** https://amraam.xyz (Deshabilitado en producción)
 
 ## Correr en local
 
